@@ -1940,10 +1940,14 @@ export function pruneExpiredAffirmLoans(
   return loans.filter((loan) => !affirmLoanIsPastPayoff(loan, now))
 }
 
-/** Still has a payment this month or later. */
+/** Still has a payment that is not yet due. The final payment drops the loan on its due day. */
 export function affirmLoanIsCurrent(loan: AffirmLoan, now: Date) {
   const current = monthKey(now.getFullYear(), now.getMonth())
-  return loan.lastPayment >= current
+  if (loan.lastPayment < current) return false
+  if (loan.lastPayment > current) return true
+  if (!loan.startDate) return true
+  const due = affirmPaymentDate(loan.startDate, current)
+  return due == null || due > dateKey(now)
 }
 
 export function affirmCurrentLoans(loans: AffirmLoan[], now: Date) {
