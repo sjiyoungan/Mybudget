@@ -398,7 +398,7 @@ export function parseDebtPlan(value: unknown): DebtPlanState | null {
       ...Object.keys(loggedHistory),
     ]),
   ].sort()
-  return {
+  return prunePaidAffirmFromPlan({
     monthlyBudget:
       typeof item.monthlyBudget === 'number' && Number.isFinite(item.monthlyBudget)
         ? item.monthlyBudget
@@ -429,13 +429,12 @@ export function parseDebtPlan(value: unknown): DebtPlanState | null {
       typeof item.planStartMonth === 'string' && parseYm(item.planStartMonth)
         ? item.planStartMonth
         : FRESH_PLAN_START,
-    affirmLoans: pruneExpiredAffirmLoans(
+    affirmLoans:
       Array.isArray(item.affirmLoans) && item.affirmLoans.length > 0
         ? withSeededStartDates(
             item.affirmLoans.filter(isAffirmLoan).map(normalizeAffirmLoan),
           )
         : fallback.affirmLoans,
-    ),
     closedDebts: Array.isArray(item.closedDebts)
       ? item.closedDebts.filter(
           (debt): debt is Debt =>
@@ -449,13 +448,13 @@ export function parseDebtPlan(value: unknown): DebtPlanState | null {
       ? item.removedLoanIds.filter(
           (id): id is string => typeof id === 'string' && id.length > 0,
         )
-      : undefined,
+      : [],
     removedClosedDebtIds: Array.isArray(item.removedClosedDebtIds)
       ? item.removedClosedDebtIds.filter(
           (id): id is string => typeof id === 'string' && id.length > 0,
         )
       : undefined,
-  }
+  })
 }
 
 export function markPlanMigrationsApplied() {
@@ -488,10 +487,7 @@ export function withoutSessionExtra(state: DebtPlanState): DebtPlanState {
 }
 
 export function saveDebtPlan(state: DebtPlanState) {
-  const next = {
-    ...withoutSessionExtra(state),
-    affirmLoans: pruneExpiredAffirmLoans(state.affirmLoans),
-  }
+  const next = prunePaidAffirmFromPlan(withoutSessionExtra(state))
   localStorage.setItem(PLAN_KEY, JSON.stringify(next))
 }
 
@@ -1925,19 +1921,37 @@ export function affirmLoanPayments(loan: AffirmLoan) {
   return payments
 }
 
-/** Paid off, and the last-payment month is already over. */
-export function affirmLoanIsPastPayoff(loan: AffirmLoan, now: Date) {
-  if (loan.remaining > 0.005) return false
-  const current = monthKey(now.getFullYear(), now.getMonth())
-  return loan.lastPayment < current
+/** The final payment is already due, so the loan is finished. */
+export function affirmLoanIsPastPayoff(loan: AffirmLoan, now = new Date()) {
+  return !affirmLoanIsCurrent(loan, now)
 }
 
-/** Drop paid-off loans after their last-payment month ends. */
+/** Drop a loan the day its last payment is due, and remember that deletion. */
+export function prunePaidAffirmFromPlan(
+  state: DebtPlanState,
+  now = new Date(),
+): DebtPlanState {
+  const removed = new Set(state.removedLoanIds ?? [])
+  let changed = false
+  const affirmLoans: AffirmLoan[] = []
+  for (const loan of state.affirmLoans) {
+    if (!affirmLoanIsCurrent(loan, now) || removed.has(loan.id)) {
+      changed = true
+      removed.add(loan.id)
+      continue
+    }
+    affirmLoans.push(loan)
+  }
+  if (!changed) return state
+  return { ...state, affirmLoans, removedLoanIds: [...removed] }
+}
+
+/** Drop loans whose last payment is already due. */
 export function pruneExpiredAffirmLoans(
   loans: AffirmLoan[],
   now = new Date(),
 ) {
-  return loans.filter((loan) => !affirmLoanIsPastPayoff(loan, now))
+  return loans.filter((loan) => affirmLoanIsCurrent(loan, now))
 }
 
 /** Still has a payment that is not yet due. The final payment drops the loan on its due day. */

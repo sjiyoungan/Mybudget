@@ -70,7 +70,7 @@ import {
   plannerMetricYears,
   plannerRows,
   plannerVisibleDebts,
-  pruneExpiredAffirmLoans,
+  prunePaidAffirmFromPlan,
   projectDebtPlan,
   resolveCustomOrder,
   strategyDebtOrder,
@@ -267,10 +267,9 @@ export function DebtPage() {
           loans={plan.affirmLoans}
           now={now}
           onLoansChange={(affirmLoans) => {
-            setPlan((current) => ({
-              ...current,
-              affirmLoans: pruneExpiredAffirmLoans(affirmLoans, now),
-            }))
+            setPlan((current) =>
+              prunePaidAffirmFromPlan({ ...current, affirmLoans }, now),
+            )
           }}
         />
       </div>
