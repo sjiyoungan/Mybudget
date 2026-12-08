@@ -12,18 +12,24 @@ export type BankAccount = {
   kind: AccountKind
   /** Last four of the bank account number. */
   lastFour: string
+  /** The account has a physical card, even before its number is filled in. */
+  physicalCard?: boolean
   /** Last four of the physical card, when this account has one. */
   physicalLastFour?: string
+  /** Security code for the physical card. */
+  physicalCvc?: string
+  /** The account has a virtual card, even before its number is filled in. */
+  virtualCard?: boolean
   /** Last four of the virtual card, when this account has one. */
   virtualLastFour?: string
+  /** Security code for the virtual card. */
+  virtualCvc?: string
   role: AccountRole
   /** What this account is for, like holidays or groceries. */
   purpose: string
   balance: number
   /** Checking and debit accounts stay off Deposits until they are added there. */
   inDeposits?: boolean
-  /** Debit card security code. Edited in Edit accounts and shown on the Accounts card. */
-  cvc?: string
 }
 
 export type AccountActivityKind = 'deposit' | 'withdraw'
@@ -694,12 +700,24 @@ function normalizeAccount(value: unknown): BankAccount | null {
   const role =
     item.role === 'bills' || item.role === 'overflow' ? item.role : 'other'
   const purpose = typeof item.purpose === 'string' ? item.purpose.trim() : ''
-  const cvc =
-    kind === 'debit' && typeof item.cvc === 'string' ? cvcDigits(item.cvc) : ''
   const physicalLastFour =
     typeof item.physicalLastFour === 'string' ? lastFourDigits(item.physicalLastFour) : ''
   const virtualLastFour =
     typeof item.virtualLastFour === 'string' ? lastFourDigits(item.virtualLastFour) : ''
+  const virtualCvc =
+    typeof item.virtualCvc === 'string' ? cvcDigits(item.virtualCvc) : ''
+  const legacyCvc =
+    typeof (item as { cvc?: unknown }).cvc === 'string'
+      ? cvcDigits((item as { cvc: string }).cvc)
+      : ''
+  const physicalCvc =
+    typeof item.physicalCvc === 'string' && cvcDigits(item.physicalCvc)
+      ? cvcDigits(item.physicalCvc)
+      : legacyCvc
+  const physicalCard =
+    item.physicalCard === true || physicalLastFour !== '' || physicalCvc !== ''
+  const virtualCard =
+    item.virtualCard === true || virtualLastFour !== '' || virtualCvc !== ''
   return {
     id: item.id,
     name: item.name,
@@ -709,9 +727,12 @@ function normalizeAccount(value: unknown): BankAccount | null {
     purpose,
     balance: typeof item.balance === 'number' ? item.balance : 0,
     ...(item.inDeposits === false ? { inDeposits: false } : {}),
-    ...(cvc ? { cvc } : {}),
+    ...(physicalCard ? { physicalCard: true } : {}),
     ...(physicalLastFour ? { physicalLastFour } : {}),
+    ...(physicalCvc ? { physicalCvc } : {}),
+    ...(virtualCard ? { virtualCard: true } : {}),
     ...(virtualLastFour ? { virtualLastFour } : {}),
+    ...(virtualCvc ? { virtualCvc } : {}),
   }
 }
 

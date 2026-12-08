@@ -13,6 +13,7 @@ import {
   Plus,
   Settings,
   Trash2,
+  X,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
@@ -2688,7 +2689,7 @@ const purposeColClass = 'min-w-0 truncate'
 const ACCOUNT_ROW_GRID =
   'grid w-full min-w-0 grid-cols-[minmax(9rem,max-content)_minmax(0,1fr)_4.5rem] items-baseline gap-x-8'
 const ACCOUNT_EDIT_GRID =
-  'grid grid-cols-[minmax(8rem,14rem)_8.5rem_5.5rem_11rem_4.5rem_28px] items-center gap-2'
+  'grid grid-cols-[minmax(8rem,14rem)_8.5rem_5.5rem_minmax(18rem,auto)_28px] items-start gap-2'
 
 export function CardGearButton({
   label,
@@ -2871,14 +2872,50 @@ function AccountsCard() {
   )
 }
 
+type AccountCardSlot = 'physical' | 'virtual'
+
+type AccountCardDraft = {
+  slot: AccountCardSlot | ''
+  lastFour: string
+  cvc: string
+}
+
 type AccountDraft = {
   id: string
   name: string
   lastFour: string
-  physicalLastFour: string
-  virtualLastFour: string
-  cvc: string
+  cards: AccountCardDraft[]
   kind: AccountKind
+}
+
+function cardsFromAccount(account: {
+  physicalCard?: boolean
+  physicalLastFour?: string
+  physicalCvc?: string
+  virtualCard?: boolean
+  virtualLastFour?: string
+  virtualCvc?: string
+}): AccountCardDraft[] {
+  const cards: AccountCardDraft[] = []
+  if (account.physicalCard || account.physicalLastFour || account.physicalCvc) {
+    cards.push({
+      slot: 'physical',
+      lastFour: account.physicalLastFour ?? '',
+      cvc: account.physicalCvc ?? '',
+    })
+  }
+  if (account.virtualCard || account.virtualLastFour || account.virtualCvc) {
+    cards.push({
+      slot: 'virtual',
+      lastFour: account.virtualLastFour ?? '',
+      cvc: account.virtualCvc ?? '',
+    })
+  }
+  return cards
+}
+
+function cardHasContent(card: AccountCardDraft) {
+  return card.slot !== '' || card.lastFour !== '' || card.cvc !== ''
 }
 
 const ACCOUNT_KIND_ORDER: Record<AccountKind, number> = {
@@ -2899,9 +2936,7 @@ function accountSnapshot(drafts: AccountDraft[]) {
       id: draft.id,
       name: draft.name.trim(),
       lastFour: draft.lastFour,
-      physicalLastFour: draft.physicalLastFour,
-      virtualLastFour: draft.virtualLastFour,
-      cvc: draft.kind === 'debit' ? draft.cvc : '',
+      cards: draft.cards,
       kind: draft.kind,
     })),
   )
@@ -2929,9 +2964,7 @@ function EditAccountsDialog({
         id: account.id,
         name: account.name,
         lastFour: account.lastFour,
-        physicalLastFour: account.physicalLastFour ?? '',
-        virtualLastFour: account.virtualLastFour ?? '',
-        cvc: account.kind === 'debit' ? account.cvc ?? '' : '',
+        cards: cardsFromAccount(account),
         kind: account.kind,
       })),
       ...debts
@@ -2945,9 +2978,7 @@ function EditAccountsDialog({
           id: debt.id,
           name: debt.lender,
           lastFour: debt.lastFour ?? '',
-          physicalLastFour: '',
-          virtualLastFour: '',
-          cvc: '',
+          cards: [],
           kind: 'credit' as const,
         })),
     ]
@@ -2978,11 +3009,15 @@ function EditAccountsDialog({
           existingIds.has(draft.id) ||
           draft.name.trim() !== '' ||
           draft.lastFour !== '' ||
-          draft.physicalLastFour !== '' ||
-          draft.virtualLastFour !== '' ||
-          draft.cvc !== '',
+          draft.cards.some(cardHasContent),
       )
-      .every((draft) => draft.name.trim() !== '')
+      .every(
+        (draft) =>
+          draft.name.trim() !== '' &&
+          draft.cards.every(
+            (card) => card.slot !== '' || (card.lastFour === '' && card.cvc === ''),
+          ),
+      )
   const removeTarget = removeId
     ? drafts.find((draft) => draft.id === removeId)
     : undefined
@@ -2990,6 +3025,20 @@ function EditAccountsDialog({
   function updateDraft(id: string, patch: Partial<AccountDraft>) {
     setDrafts((current) =>
       current.map((draft) => (draft.id === id ? { ...draft, ...patch } : draft)),
+    )
+  }
+
+  function updateCard(id: string, index: number, patch: Partial<AccountCardDraft>) {
+    setDrafts((current) =>
+      current.map((draft) => {
+        if (draft.id !== id) return draft
+        return {
+          ...draft,
+          cards: draft.cards.map((card, cardIndex) =>
+            cardIndex === index ? { ...card, ...patch } : card,
+          ),
+        }
+      }),
     )
   }
 
@@ -3015,9 +3064,7 @@ function EditAccountsDialog({
       existingIds.has(id) ||
       draft.name.trim() !== '' ||
       draft.lastFour !== '' ||
-      draft.physicalLastFour !== '' ||
-      draft.virtualLastFour !== '' ||
-      draft.cvc !== ''
+      draft.cards.some(cardHasContent)
     ) {
       setRemoveId(id)
       return
@@ -3036,7 +3083,8 @@ function EditAccountsDialog({
     replaceAccounts(
       kept.map((draft) => {
         const current = previousAccounts.get(draft.id)
-        const cvc = draft.kind === 'debit' ? draft.cvc : ''
+        const physical = draft.cards.find((card) => card.slot === 'physical')
+        const virtual = draft.cards.find((card) => card.slot === 'virtual')
         const next = {
           id: draft.id,
           name: draft.name.trim(),
@@ -3045,9 +3093,12 @@ function EditAccountsDialog({
           role: current?.role ?? 'other',
           purpose: current?.purpose ?? '',
           balance: current?.balance ?? 0,
-          ...(cvc ? { cvc } : {}),
-          ...(draft.physicalLastFour ? { physicalLastFour: draft.physicalLastFour } : {}),
-          ...(draft.virtualLastFour ? { virtualLastFour: draft.virtualLastFour } : {}),
+          ...(physical ? { physicalCard: true as const } : {}),
+          ...(physical?.lastFour ? { physicalLastFour: physical.lastFour } : {}),
+          ...(physical?.cvc ? { physicalCvc: physical.cvc } : {}),
+          ...(virtual ? { virtualCard: true as const } : {}),
+          ...(virtual?.lastFour ? { virtualLastFour: virtual.lastFour } : {}),
+          ...(virtual?.cvc ? { virtualCvc: virtual.cvc } : {}),
         }
         if (!isDepositAccount(draft.kind) || !current || current.inDeposits === false) {
           return { ...next, inDeposits: false as const }
@@ -3084,9 +3135,7 @@ function EditAccountsDialog({
         id,
         name: '',
         lastFour: '',
-        physicalLastFour: '',
-        virtualLastFour: '',
-        cvc: '',
+        cards: [],
         kind: 'checking',
       },
     ])
@@ -3146,7 +3195,6 @@ function EditAccountsDialog({
               <span>Type</span>
               <span>Account</span>
               <span>Card</span>
-              <span>CVC</span>
               <span />
             </div>
             {drafts.map((draft) => (
@@ -3167,10 +3215,7 @@ function EditAccountsDialog({
                 <Select
                   value={draft.kind}
                   onValueChange={(kind) =>
-                    updateDraft(draft.id, {
-                      kind: kind as AccountKind,
-                      ...(kind === 'debit' ? {} : { cvc: '' }),
-                    })
+                    updateDraft(draft.id, { kind: kind as AccountKind })
                   }
                 >
                   <SelectTrigger
@@ -3199,57 +3244,103 @@ function EditAccountsDialog({
                   maxLength={4}
                   aria-label="Account last four"
                 />
-                <div className="grid gap-1">
-                  <label className="text-muted-foreground grid gap-0.5 text-xs">
-                    Physical
-                    <Input
-                      className={cn('h-8 tabular-nums', EDIT_GHOST_FIELD)}
-                      value={draft.physicalLastFour}
-                      onChange={(event) =>
+                <div className="grid justify-items-start gap-1">
+                  {draft.cards.map((card, index) => {
+                    const taken = new Set(
+                      draft.cards
+                        .filter((other, otherIndex) => otherIndex !== index && other.slot)
+                        .map((other) => other.slot),
+                    )
+                    return (
+                      <div
+                        key={`${draft.id}-${index}`}
+                        className="grid grid-cols-[8.5rem_4.5rem_3.5rem_28px] items-center gap-1"
+                      >
+                        <Select
+                          value={card.slot || undefined}
+                          onValueChange={(slot) =>
+                            updateCard(draft.id, index, {
+                              slot: slot as AccountCardSlot,
+                            })
+                          }
+                        >
+                          <SelectTrigger
+                            className={cn('h-8 w-full', EDIT_GHOST_FIELD)}
+                            chevron="hover"
+                            aria-label="Card type"
+                          >
+                            <SelectValue placeholder="Card" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="physical" disabled={taken.has('physical')}>
+                              Physical
+                            </SelectItem>
+                            <SelectItem value="virtual" disabled={taken.has('virtual')}>
+                              Virtual
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <Input
+                          className={cn('h-8 tabular-nums', EDIT_GHOST_FIELD)}
+                          value={card.lastFour}
+                          onChange={(event) =>
+                            updateCard(draft.id, index, {
+                              lastFour: event.target.value.replace(/\D/g, '').slice(0, 4),
+                            })
+                          }
+                          placeholder="0000"
+                          inputMode="numeric"
+                          maxLength={4}
+                          aria-label="Card last four"
+                        />
+                        <Input
+                          className={cn('h-8 tabular-nums', EDIT_GHOST_FIELD)}
+                          value={card.cvc}
+                          onChange={(event) =>
+                            updateCard(draft.id, index, {
+                              cvc: event.target.value.replace(/\D/g, '').slice(0, 3),
+                            })
+                          }
+                          placeholder="000"
+                          inputMode="numeric"
+                          maxLength={3}
+                          aria-label="Card CVC"
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-muted-foreground hover:bg-transparent"
+                          onClick={() =>
+                            updateDraft(draft.id, {
+                              cards: draft.cards.filter((_, cardIndex) => cardIndex !== index),
+                            })
+                          }
+                          title="Remove card"
+                          aria-label="Remove card"
+                        >
+                          <X className="size-3.5" />
+                        </Button>
+                      </div>
+                    )
+                  })}
+                  {draft.cards.length < 2 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      className="text-muted-foreground hover:bg-transparent"
+                      onClick={() =>
                         updateDraft(draft.id, {
-                          physicalLastFour: event.target.value.replace(/\D/g, '').slice(0, 4),
+                          cards: [...draft.cards, { slot: '', lastFour: '', cvc: '' }],
                         })
                       }
-                      placeholder="0000"
-                      inputMode="numeric"
-                      maxLength={4}
-                      aria-label="Physical card"
-                    />
-                  </label>
-                  <label className="text-muted-foreground grid gap-0.5 text-xs">
-                    Virtual
-                    <Input
-                      className={cn('h-8 tabular-nums', EDIT_GHOST_FIELD)}
-                      value={draft.virtualLastFour}
-                      onChange={(event) =>
-                        updateDraft(draft.id, {
-                          virtualLastFour: event.target.value.replace(/\D/g, '').slice(0, 4),
-                        })
-                      }
-                      placeholder="0000"
-                      inputMode="numeric"
-                      maxLength={4}
-                      aria-label="Virtual card"
-                    />
-                  </label>
+                    >
+                      <Plus className="size-3" />
+                      Add card
+                    </Button>
+                  ) : null}
                 </div>
-                {draft.kind === 'debit' ? (
-                  <Input
-                    className={cn('h-8 tabular-nums', EDIT_GHOST_FIELD)}
-                    value={draft.cvc}
-                    onChange={(event) =>
-                      updateDraft(draft.id, {
-                        cvc: event.target.value.replace(/\D/g, '').slice(0, 3),
-                      })
-                    }
-                    placeholder="000"
-                    inputMode="numeric"
-                    maxLength={3}
-                    aria-label="CVC"
-                  />
-                ) : (
-                  <span />
-                )}
                 <Button
                   type="button"
                   variant="ghost"
@@ -3363,8 +3454,9 @@ type ListedAccount = {
   kind: AccountKind
   lastFour: string
   physicalLastFour: string
+  physicalCvc: string
   virtualLastFour: string
-  cvc: string
+  virtualCvc: string
 }
 
 function todayIso(now = new Date()) {
@@ -3380,8 +3472,9 @@ function listedAccounts(
     kind: AccountKind
     lastFour: string
     physicalLastFour?: string
+    physicalCvc?: string
     virtualLastFour?: string
-    cvc?: string
+    virtualCvc?: string
   }[],
   debts: { id: string; lender: string; lastFour?: string; type: Debt['type'] }[],
 ): ListedAccount[] {
@@ -3393,8 +3486,9 @@ function listedAccounts(
       kind: account.kind,
       lastFour: account.lastFour,
       physicalLastFour: account.physicalLastFour ?? '',
+      physicalCvc: account.physicalCvc ?? '',
       virtualLastFour: account.virtualLastFour ?? '',
-      cvc: account.kind === 'debit' ? account.cvc ?? '' : '',
+      virtualCvc: account.virtualCvc ?? '',
     })),
     ...debts
       .filter(
@@ -3409,8 +3503,9 @@ function listedAccounts(
         kind: 'credit' as const,
         lastFour: debt.lastFour ?? '',
         physicalLastFour: '',
+        physicalCvc: '',
         virtualLastFour: '',
-        cvc: '',
+        virtualCvc: '',
       })),
   ]
 }
@@ -3495,6 +3590,14 @@ function AccountBalancesCard() {
                   {section.rows.map((row) => {
                     const selected = selectedId === row.id
                     const history = activityForAccount(accountActivity, row.id)
+                    const cardLines = [
+                      row.physicalLastFour || row.physicalCvc
+                        ? { label: 'Physical', lastFour: row.physicalLastFour, cvc: row.physicalCvc }
+                        : null,
+                      row.virtualLastFour || row.virtualCvc
+                        ? { label: 'Virtual', lastFour: row.virtualLastFour, cvc: row.virtualCvc }
+                        : null,
+                    ].filter((line) => line != null)
                     return (
                       <div key={row.id}>
                         <button
@@ -3518,24 +3621,28 @@ function AccountBalancesCard() {
                             {row.lastFour}
                           </span>
                           <span className="min-w-0">
-                            {row.physicalLastFour || row.virtualLastFour ? (
+                            {cardLines.length > 0 ? (
                               <span className="grid gap-0.5">
-                                {row.physicalLastFour ? (
-                                  <span>
-                                    <span className="text-muted-foreground">Physical </span>
-                                    <span className="tabular-nums">{row.physicalLastFour}</span>
+                                {cardLines.map((line) => (
+                                  <span key={line.label} className="leading-5">
+                                    <span className="text-muted-foreground">{line.label} </span>
+                                    <span className="tabular-nums">{line.lastFour}</span>
                                   </span>
-                                ) : null}
-                                {row.virtualLastFour ? (
-                                  <span>
-                                    <span className="text-muted-foreground">Virtual </span>
-                                    <span className="tabular-nums">{row.virtualLastFour}</span>
-                                  </span>
-                                ) : null}
+                                ))}
                               </span>
                             ) : null}
                           </span>
-                          <span className="min-w-0 truncate tabular-nums">{row.cvc}</span>
+                          <span className="min-w-0 tabular-nums">
+                            {cardLines.length > 0 ? (
+                              <span className="grid gap-0.5">
+                                {cardLines.map((line) => (
+                                  <span key={line.label} className="leading-5">
+                                    {line.cvc || '\u00a0'}
+                                  </span>
+                                ))}
+                              </span>
+                            ) : null}
+                          </span>
                           <span className="min-w-0 text-right tabular-nums">
                             {formatUsd(accountCashBalance(accountActivity, row.id))}
                           </span>
