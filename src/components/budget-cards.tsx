@@ -3045,6 +3045,271 @@ function AccountTypesDialog({
   )
 }
 
+function AccountKindSelect({
+  value,
+  types,
+  onChange,
+  onEditTypes,
+}: {
+  value: string
+  types: { id: string; name: string }[]
+  onChange: (kind: string) => void
+  onEditTypes: () => void
+}) {
+  const list = types.length > 0 ? types : DEFAULT_ACCOUNT_TYPES
+  return (
+    <Select
+      value={value}
+      onValueChange={(kind) => {
+        if (kind === '__edit__') {
+          onEditTypes()
+          return
+        }
+        onChange(kind)
+      }}
+    >
+      <SelectTrigger
+        className={cn('h-8 w-full', EDIT_GHOST_FIELD)}
+        chevron="hover"
+        aria-label="Account type"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {list.map((type) => (
+          <SelectItem key={type.id} value={type.id}>
+            {type.name}
+          </SelectItem>
+        ))}
+        {!list.some((type) => type.id === value) ? (
+          <SelectItem value={value}>{accountKindLabel(value, list)}</SelectItem>
+        ) : null}
+        <SelectSeparator />
+        <SelectItem value="__edit__">
+          <Pencil className="size-3.5" />
+          Edit
+        </SelectItem>
+      </SelectContent>
+    </Select>
+  )
+}
+
+function AccountCardsField({
+  cards,
+  onChange,
+}: {
+  cards: AccountCardDraft[]
+  onChange: (cards: AccountCardDraft[]) => void
+}) {
+  const hasPhysical = cards.some((card) => card.slot === 'physical')
+  const hasVirtual = cards.some((card) => card.slot === 'virtual')
+  const missing = !hasPhysical ? 'physical' : !hasVirtual ? 'virtual' : null
+
+  return (
+    <div className="grid justify-items-start gap-1">
+      {cards.map((card, index) => {
+        if (card.slot !== 'physical' && card.slot !== 'virtual') return null
+        return (
+          <div
+            key={card.slot}
+            className="grid grid-cols-[5rem_4.5rem_3.5rem_28px] items-center gap-1"
+          >
+            <span className="text-sm">
+              {card.slot === 'physical' ? 'Physical' : 'Virtual'}
+            </span>
+            <Input
+              className={cn('h-8 tabular-nums', EDIT_GHOST_FIELD)}
+              value={card.lastFour}
+              onChange={(event) =>
+                onChange(
+                  cards.map((item, cardIndex) =>
+                    cardIndex === index
+                      ? {
+                          ...item,
+                          lastFour: event.target.value.replace(/\D/g, '').slice(0, 4),
+                        }
+                      : item,
+                  ),
+                )
+              }
+              placeholder="0000"
+              inputMode="numeric"
+              maxLength={4}
+              aria-label="Card last four"
+            />
+            <Input
+              className={cn('h-8 tabular-nums', EDIT_GHOST_FIELD)}
+              value={card.cvc}
+              onChange={(event) =>
+                onChange(
+                  cards.map((item, cardIndex) =>
+                    cardIndex === index
+                      ? {
+                          ...item,
+                          cvc: event.target.value.replace(/\D/g, '').slice(0, 3),
+                        }
+                      : item,
+                  ),
+                )
+              }
+              placeholder="000"
+              inputMode="numeric"
+              maxLength={3}
+              aria-label="Card CVC"
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground hover:bg-transparent"
+              onClick={() =>
+                onChange(cards.filter((_, cardIndex) => cardIndex !== index))
+              }
+              title="Remove card"
+              aria-label="Remove card"
+            >
+              <X className="size-3.5" />
+            </Button>
+          </div>
+        )
+      })}
+      {missing ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size={hasPhysical || hasVirtual ? 'xs' : 'icon-sm'}
+          className="text-muted-foreground hover:bg-transparent"
+          aria-label={
+            !hasPhysical && !hasVirtual
+              ? 'Add card'
+              : missing === 'physical'
+                ? 'Add physical'
+                : 'Add virtual'
+          }
+          title={!hasPhysical && !hasVirtual ? 'Add card' : undefined}
+          onClick={() =>
+            onChange([...cards, { slot: missing, lastFour: '', cvc: '' }])
+          }
+        >
+          <Plus className={hasPhysical || hasVirtual ? 'size-3' : 'size-3.5'} />
+          {hasPhysical || hasVirtual
+            ? missing === 'physical'
+              ? 'Add physical'
+              : 'Add virtual'
+            : null}
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+function AddAccountDialog({
+  open,
+  types,
+  onOpenChange,
+  onSave,
+  onEditTypes,
+}: {
+  open: boolean
+  types: { id: string; name: string }[]
+  onOpenChange: (open: boolean) => void
+  onSave: (draft: AccountDraft) => void
+  onEditTypes: () => void
+}) {
+  const [draft, setDraft] = useState<AccountDraft | null>(null)
+
+  useLayoutEffect(() => {
+    if (!open) return
+    setDraft({
+      id: crypto.randomUUID(),
+      name: '',
+      lastFour: '',
+      cards: [],
+      kind: types[0]?.id ?? 'checking',
+      trackBalance: false,
+    })
+  }, [open])
+
+  const canSave = (draft?.name.trim() ?? '') !== ''
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>Add account</DialogTitle>
+          <DialogDescription>
+            It shows up under the type you pick.
+          </DialogDescription>
+        </DialogHeader>
+        {draft ? (
+          <div className="grid gap-3">
+            <label className="flex items-center justify-between gap-3">
+              <span>Track balance</span>
+              <input
+                type="checkbox"
+                className="size-4"
+                checked={draft.trackBalance}
+                aria-label="Track balance"
+                onChange={(event) =>
+                  setDraft({ ...draft, trackBalance: event.target.checked })
+                }
+              />
+            </label>
+            <Input
+              className={cn('h-8', EDIT_GHOST_FIELD)}
+              value={draft.name}
+              autoFocus
+              placeholder="Name"
+              aria-label="Account name"
+              onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+            />
+            <AccountKindSelect
+              value={draft.kind}
+              types={types}
+              onChange={(kind) => setDraft({ ...draft, kind })}
+              onEditTypes={onEditTypes}
+            />
+            <Input
+              className={cn('h-8 tabular-nums', EDIT_GHOST_FIELD)}
+              value={draft.lastFour}
+              placeholder="0000"
+              inputMode="numeric"
+              maxLength={4}
+              aria-label="Account last four"
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  lastFour: event.target.value.replace(/\D/g, '').slice(0, 4),
+                })
+              }
+            />
+            <AccountCardsField
+              cards={draft.cards}
+              onChange={(cards) => setDraft({ ...draft, cards })}
+            />
+          </div>
+        ) : null}
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={!canSave || !draft}
+            onClick={() => {
+              if (!draft || !canSave) return
+              onSave({ ...draft, name: draft.name.trim() })
+              onOpenChange(false)
+            }}
+          >
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function EditAccountsDialog({
   open,
   onOpenChange,
@@ -3058,8 +3323,8 @@ function EditAccountsDialog({
   const [baseline, setBaseline] = useState('')
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [removeId, setRemoveId] = useState<string | null>(null)
-  const [focusId, setFocusId] = useState<string | null>(null)
   const [typesOpen, setTypesOpen] = useState(false)
+  const [addOpen, setAddOpen] = useState(false)
 
   useLayoutEffect(() => {
     if (!open) return
@@ -3094,7 +3359,7 @@ function EditAccountsDialog({
     setBaseline(accountSnapshot(sorted))
     setConfirmOpen(false)
     setRemoveId(null)
-    setFocusId(null)
+    setAddOpen(false)
   }, [open])
 
   const dirty = useMemo(
@@ -3135,29 +3400,16 @@ function EditAccountsDialog({
     )
   }
 
-  function updateCard(id: string, index: number, patch: Partial<AccountCardDraft>) {
-    setDrafts((current) =>
-      current.map((draft) => {
-        if (draft.id !== id) return draft
-        return {
-          ...draft,
-          cards: draft.cards.map((card, cardIndex) =>
-            cardIndex === index ? { ...card, ...patch } : card,
-          ),
-        }
-      }),
-    )
-  }
-
   function closeClean() {
     setConfirmOpen(false)
     setRemoveId(null)
     setTypesOpen(false)
+    setAddOpen(false)
     onOpenChange(false)
   }
 
   function requestClose() {
-    if (confirmOpen || removeId || typesOpen) return
+    if (confirmOpen || removeId || typesOpen || addOpen) return
     if (dirty) {
       setConfirmOpen(true)
       return
@@ -3235,21 +3487,19 @@ function EditAccountsDialog({
     closeClean()
   }
 
-  function addAccountRow() {
-    const id = crypto.randomUUID()
-    setFocusId(id)
-    setDrafts((current) => [
-      ...current,
-      {
-        id,
-        name: '',
-        lastFour: '',
-        cards: [],
-        kind: accountTypes[0]?.id ?? 'checking',
-        trackBalance: false,
-      },
-    ])
-  }
+  const types = accountTypes.length > 0 ? accountTypes : DEFAULT_ACCOUNT_TYPES
+  const knownTypeIds = new Set(types.map((type) => type.id))
+  const editSections = [
+    ...types.map((type) => ({
+      id: type.id,
+      label: type.name,
+      rows: drafts.filter((draft) => draft.kind === type.id),
+    })),
+    ...(() => {
+      const extra = drafts.filter((draft) => !knownTypeIds.has(draft.kind))
+      return extra.length > 0 ? [{ id: 'other', label: 'Other', rows: extra }] : []
+    })(),
+  ].filter((section) => section.rows.length > 0)
 
   return (
     <>
@@ -3262,10 +3512,13 @@ function EditAccountsDialog({
         <DialogContent
           className="w-max max-w-[calc(100%-2rem)] gap-0 pt-4 pr-4 pb-4 pl-3.5 sm:max-w-none"
           showCloseButton={false}
-          {...editDialogDismiss(confirmOpen || removeId != null || typesOpen, requestClose)}
+          {...editDialogDismiss(
+            confirmOpen || removeId != null || typesOpen || addOpen,
+            requestClose,
+          )}
           onEscapeKeyDown={(event) => {
             event.preventDefault()
-            if (typesOpen) return
+            if (typesOpen || addOpen) return
             if (removeId) {
               setRemoveId(null)
               return
@@ -3286,7 +3539,7 @@ function EditAccountsDialog({
                 type="button"
                 variant="outline"
                 size="icon-sm"
-                onClick={addAccountRow}
+                onClick={() => setAddOpen(true)}
                 aria-label="Add account"
                 title="Add account"
               >
@@ -3295,7 +3548,7 @@ function EditAccountsDialog({
             </DialogHeader>
           </div>
 
-          <div className="mt-5 max-h-[min(70vh,40rem)] space-y-2 overflow-y-auto">
+          <div className="mt-5 max-h-[min(70vh,40rem)] overflow-y-auto">
             <div
               className={cn(
                 ACCOUNT_EDIT_GRID,
@@ -3309,7 +3562,13 @@ function EditAccountsDialog({
               <span>Card</span>
               <span />
             </div>
-            {drafts.map((draft) => (
+            <div className="mt-4 grid gap-8">
+            {editSections.map((section) => (
+              <section key={section.id} className="grid gap-2">
+                <h3 className="border-border border-b pb-2 text-sm font-medium">
+                  {section.label}
+                </h3>
+                {section.rows.map((draft) => (
               <div
                 key={draft.id}
                 className={ACCOUNT_EDIT_GRID}
@@ -3331,45 +3590,13 @@ function EditAccountsDialog({
                   }
                   placeholder="Name"
                   aria-label="Account name"
-                  autoFocus={focusId === draft.id}
                 />
-                <Select
+                <AccountKindSelect
                   value={draft.kind}
-                  onValueChange={(kind) => {
-                    if (kind === '__edit__') {
-                      setTypesOpen(true)
-                      return
-                    }
-                    updateDraft(draft.id, { kind })
-                  }}
-                >
-                  <SelectTrigger
-                    className={cn('h-8 w-full', EDIT_GHOST_FIELD)}
-                    chevron="hover"
-                    aria-label="Account type"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(accountTypes.length > 0 ? accountTypes : DEFAULT_ACCOUNT_TYPES).map(
-                      (type) => (
-                        <SelectItem key={type.id} value={type.id}>
-                          {type.name}
-                        </SelectItem>
-                      ),
-                    )}
-                    {!accountTypes.some((type) => type.id === draft.kind) ? (
-                      <SelectItem value={draft.kind}>
-                        {accountKindLabel(draft.kind, accountTypes)}
-                      </SelectItem>
-                    ) : null}
-                    <SelectSeparator />
-                    <SelectItem value="__edit__">
-                      <Pencil className="size-3.5" />
-                      Edit
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+                  types={types}
+                  onChange={(kind) => updateDraft(draft.id, { kind })}
+                  onEditTypes={() => setTypesOpen(true)}
+                />
                 <Input
                   className={cn('h-8 tabular-nums', EDIT_GHOST_FIELD)}
                   value={draft.lastFour}
@@ -3383,106 +3610,10 @@ function EditAccountsDialog({
                   maxLength={4}
                   aria-label="Account last four"
                 />
-                <div className="grid justify-items-start gap-1">
-                  {draft.cards.map((card, index) => {
-                    if (card.slot !== 'physical' && card.slot !== 'virtual') return null
-                    return (
-                      <div
-                        key={`${draft.id}-${card.slot}`}
-                        className="grid grid-cols-[5rem_4.5rem_3.5rem_28px] items-center gap-1"
-                      >
-                        <span className="text-sm">
-                          {card.slot === 'physical' ? 'Physical' : 'Virtual'}
-                        </span>
-                        <Input
-                          className={cn('h-8 tabular-nums', EDIT_GHOST_FIELD)}
-                          value={card.lastFour}
-                          onChange={(event) =>
-                            updateCard(draft.id, index, {
-                              lastFour: event.target.value.replace(/\D/g, '').slice(0, 4),
-                            })
-                          }
-                          placeholder="0000"
-                          inputMode="numeric"
-                          maxLength={4}
-                          aria-label="Card last four"
-                        />
-                        <Input
-                          className={cn('h-8 tabular-nums', EDIT_GHOST_FIELD)}
-                          value={card.cvc}
-                          onChange={(event) =>
-                            updateCard(draft.id, index, {
-                              cvc: event.target.value.replace(/\D/g, '').slice(0, 3),
-                            })
-                          }
-                          placeholder="000"
-                          inputMode="numeric"
-                          maxLength={3}
-                          aria-label="Card CVC"
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          className="text-muted-foreground hover:bg-transparent"
-                          onClick={() =>
-                            updateDraft(draft.id, {
-                              cards: draft.cards.filter((_, cardIndex) => cardIndex !== index),
-                            })
-                          }
-                          title="Remove card"
-                          aria-label="Remove card"
-                        >
-                          <X className="size-3.5" />
-                        </Button>
-                      </div>
-                    )
-                  })}
-                  {(() => {
-                    const hasPhysical = draft.cards.some((card) => card.slot === 'physical')
-                    const hasVirtual = draft.cards.some((card) => card.slot === 'virtual')
-                    const missing = !hasPhysical
-                      ? 'physical'
-                      : !hasVirtual
-                        ? 'virtual'
-                        : null
-                    if (!missing) return null
-                    const addMissing = () =>
-                      updateDraft(draft.id, {
-                        cards: [
-                          ...draft.cards,
-                          { slot: missing, lastFour: '', cvc: '' },
-                        ],
-                      })
-                    if (!hasPhysical && !hasVirtual) {
-                      return (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          className="text-muted-foreground hover:bg-transparent"
-                          aria-label="Add card"
-                          title="Add card"
-                          onClick={addMissing}
-                        >
-                          <Plus className="size-3.5" />
-                        </Button>
-                      )
-                    }
-                    return (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="xs"
-                        className="text-muted-foreground hover:bg-transparent"
-                        onClick={addMissing}
-                      >
-                        <Plus className="size-3" />
-                        {missing === 'physical' ? 'Add physical' : 'Add virtual'}
-                      </Button>
-                    )
-                  })()}
-                </div>
+                <AccountCardsField
+                  cards={draft.cards}
+                  onChange={(cards) => updateDraft(draft.id, { cards })}
+                />
                 <Button
                   type="button"
                   variant="ghost"
@@ -3494,7 +3625,10 @@ function EditAccountsDialog({
                   <Trash2 className="size-3.5" />
                 </Button>
               </div>
+                ))}
+              </section>
             ))}
+            </div>
           </div>
 
           <DialogFooter className="-ml-3.5 -mr-4 mt-5 items-center px-6 py-4 sm:justify-end sm:gap-4">
@@ -3513,11 +3647,19 @@ function EditAccountsDialog({
         </DialogContent>
       </Dialog>
 
+      <AddAccountDialog
+        open={addOpen}
+        types={types}
+        onOpenChange={setAddOpen}
+        onEditTypes={() => setTypesOpen(true)}
+        onSave={(draft) => setDrafts((current) => [...current, draft])}
+      />
+
       <AccountTypesDialog
         open={typesOpen}
         accounts={accounts}
         drafts={drafts}
-        types={accountTypes.length > 0 ? accountTypes : DEFAULT_ACCOUNT_TYPES}
+        types={types}
         onOpenChange={setTypesOpen}
         onSave={replaceAccountTypes}
       />
