@@ -2684,7 +2684,7 @@ const purposeColClass = 'min-w-0 truncate'
 const ACCOUNT_ROW_GRID =
   'grid w-full min-w-0 grid-cols-[minmax(9rem,max-content)_minmax(0,1fr)_4.5rem] items-baseline gap-x-8'
 const ACCOUNT_EDIT_GRID =
-  'grid grid-cols-[minmax(8rem,14rem)_8.5rem_5.5rem_28px] items-center gap-2'
+  'grid grid-cols-[minmax(8rem,14rem)_8.5rem_5.5rem_4.5rem_28px] items-center gap-2'
 
 export function CardGearButton({
   label,
@@ -2871,6 +2871,7 @@ type AccountDraft = {
   id: string
   name: string
   lastFour: string
+  cvc: string
   kind: AccountKind
 }
 
@@ -2880,6 +2881,7 @@ function accountSnapshot(drafts: AccountDraft[]) {
       id: draft.id,
       name: draft.name.trim(),
       lastFour: draft.lastFour,
+      cvc: draft.kind === 'debit' ? draft.cvc : '',
       kind: draft.kind,
     })),
   )
@@ -2907,6 +2909,7 @@ function EditAccountsDialog({
         id: account.id,
         name: account.name,
         lastFour: account.lastFour,
+        cvc: account.kind === 'debit' ? account.cvc ?? '' : '',
         kind: account.kind,
       })),
       ...debts
@@ -2920,6 +2923,7 @@ function EditAccountsDialog({
           id: debt.id,
           name: debt.lender,
           lastFour: debt.lastFour ?? '',
+          cvc: '',
           kind: 'credit' as const,
         })),
     ]
@@ -2948,7 +2952,8 @@ function EditAccountsDialog({
         (draft) =>
           existingIds.has(draft.id) ||
           draft.name.trim() !== '' ||
-          draft.lastFour !== '',
+          draft.lastFour !== '' ||
+          draft.cvc !== '',
       )
       .every((draft) => draft.name.trim() !== '')
   const removeTarget = removeId
@@ -2979,7 +2984,7 @@ function EditAccountsDialog({
   function requestRemove(id: string) {
     const draft = drafts.find((item) => item.id === id)
     if (!draft) return
-    if (existingIds.has(id) || draft.name.trim() !== '' || draft.lastFour !== '') {
+    if (existingIds.has(id) || draft.name.trim() !== '' || draft.lastFour !== '' || draft.cvc !== '') {
       setRemoveId(id)
       return
     }
@@ -2997,6 +3002,7 @@ function EditAccountsDialog({
     replaceAccounts(
       kept.map((draft) => {
         const current = previousAccounts.get(draft.id)
+        const cvc = draft.kind === 'debit' ? draft.cvc : ''
         const next = {
           id: draft.id,
           name: draft.name.trim(),
@@ -3005,6 +3011,7 @@ function EditAccountsDialog({
           role: current?.role ?? 'other',
           purpose: current?.purpose ?? '',
           balance: current?.balance ?? 0,
+          ...(cvc ? { cvc } : {}),
         }
         if (!isDepositAccount(draft.kind) || !current || current.inDeposits === false) {
           return { ...next, inDeposits: false as const }
@@ -3037,7 +3044,7 @@ function EditAccountsDialog({
     setFocusId(id)
     setDrafts((current) => [
       ...current,
-      { id, name: '', lastFour: '', kind: 'checking' },
+      { id, name: '', lastFour: '', cvc: '', kind: 'checking' },
     ])
   }
 
@@ -3084,6 +3091,7 @@ function EditAccountsDialog({
               <span className={DEBT_LABEL_LEFT}>Name</span>
               <span>Type</span>
               <span>Last four</span>
+              <span>CVC</span>
               <span />
             </div>
             {drafts.map((draft) => (
@@ -3104,7 +3112,10 @@ function EditAccountsDialog({
                 <Select
                   value={draft.kind}
                   onValueChange={(kind) =>
-                    updateDraft(draft.id, { kind: kind as AccountKind })
+                    updateDraft(draft.id, {
+                      kind: kind as AccountKind,
+                      ...(kind === 'debit' ? {} : { cvc: '' }),
+                    })
                   }
                 >
                   <SelectTrigger
@@ -3133,6 +3144,23 @@ function EditAccountsDialog({
                   maxLength={4}
                   aria-label="Last four digits"
                 />
+                {draft.kind === 'debit' ? (
+                  <Input
+                    className={cn('h-8 tabular-nums', EDIT_GHOST_FIELD)}
+                    value={draft.cvc}
+                    onChange={(event) =>
+                      updateDraft(draft.id, {
+                        cvc: event.target.value.replace(/\D/g, '').slice(0, 3),
+                      })
+                    }
+                    placeholder="000"
+                    inputMode="numeric"
+                    maxLength={3}
+                    aria-label="CVC"
+                  />
+                ) : (
+                  <span />
+                )}
                 <Button
                   type="button"
                   variant="ghost"

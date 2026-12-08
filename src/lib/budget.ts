@@ -17,6 +17,8 @@ export type BankAccount = {
   balance: number
   /** Checking and debit accounts stay off Deposits until they are added there. */
   inDeposits?: boolean
+  /** Debit card security code. Only edited in Edit accounts. */
+  cvc?: string
 }
 
 export type ExpenseCategoryGroup = {
@@ -649,6 +651,10 @@ function lastFourFromKind(kind: string) {
   return match?.[1] ?? ''
 }
 
+function cvcDigits(value: string) {
+  return value.replace(/\D/g, '').slice(0, 3)
+}
+
 function normalizeAccount(value: unknown): BankAccount | null {
   if (value == null || typeof value !== 'object') return null
   const item = value as Partial<BankAccount>
@@ -664,6 +670,8 @@ function normalizeAccount(value: unknown): BankAccount | null {
   const role =
     item.role === 'bills' || item.role === 'overflow' ? item.role : 'other'
   const purpose = typeof item.purpose === 'string' ? item.purpose.trim() : ''
+  const cvc =
+    kind === 'debit' && typeof item.cvc === 'string' ? cvcDigits(item.cvc) : ''
   return {
     id: item.id,
     name: item.name,
@@ -673,6 +681,7 @@ function normalizeAccount(value: unknown): BankAccount | null {
     purpose,
     balance: typeof item.balance === 'number' ? item.balance : 0,
     ...(item.inDeposits === false ? { inDeposits: false } : {}),
+    ...(cvc ? { cvc } : {}),
   }
 }
 
