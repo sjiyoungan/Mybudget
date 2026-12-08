@@ -17,8 +17,25 @@ export type BankAccount = {
   balance: number
   /** Checking and debit accounts stay off Deposits until they are added there. */
   inDeposits?: boolean
-  /** Debit card security code. Only edited in Edit accounts. */
+  /** Debit card security code. Edited in Edit accounts and shown on the Accounts card. */
   cvc?: string
+}
+
+export type AccountActivityKind = 'deposit' | 'withdraw'
+
+/** A deposit or withdrawal that changes an account's cash balance. */
+export type AccountActivity = {
+  id: string
+  accountId: string
+  kind: AccountActivityKind
+  amount: number
+  /** `YYYY-MM-DD`. */
+  date: string
+  note: string
+  /** Set when this deposit was created from a paycheck upload. */
+  paystubId?: string
+  /** Pay date of that paycheck, so the same stub cannot deposit twice. */
+  payDate?: string
 }
 
 export type ExpenseCategoryGroup = {
@@ -82,6 +99,7 @@ export type BudgetState = {
   debts: Debt[]
   /** Set when the user saves budget edits. Cloud merge prefers the newer copy. */
   updatedAt?: string
+  accountActivity: AccountActivity[]
 }
 
 type SheetBankAccount = {
@@ -248,6 +266,7 @@ export const emptyBudget: BudgetState = {
   categories: defaultExpenseCategories,
   expenses: [],
   debts: [],
+  accountActivity: [],
 }
 
 const EXPENSE_SHEET_SEED = 'mybudget.expense-sheet.v1'
@@ -774,6 +793,34 @@ function normalizeDebt(value: unknown): Debt | null {
   }
 }
 
+function normalizeAccountActivity(value: unknown): AccountActivity | null {
+  if (value == null || typeof value !== 'object') return null
+  const item = value as Partial<AccountActivity>
+  if (typeof item.id !== 'string' || typeof item.accountId !== 'string') return null
+  if (item.kind !== 'deposit' && item.kind !== 'withdraw') return null
+  if (typeof item.amount !== 'number' || !Number.isFinite(item.amount) || item.amount <= 0) {
+    return null
+  }
+  if (typeof item.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) return null
+  const note = typeof item.note === 'string' ? item.note.trim() : ''
+  const paystubId =
+    typeof item.paystubId === 'string' && item.paystubId ? item.paystubId : undefined
+  const payDate =
+    typeof item.payDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.payDate)
+      ? item.payDate
+      : undefined
+  return {
+    id: item.id,
+    accountId: item.accountId,
+    kind: item.kind,
+    amount: roundCents(item.amount),
+    date: item.date,
+    note,
+    ...(paystubId ? { paystubId } : {}),
+    ...(payDate ? { payDate } : {}),
+  }
+}
+
 function isBudgetState(value: unknown): value is BudgetState {
   if (value == null || typeof value !== 'object') return false
   const record = value as Partial<BudgetState>
@@ -807,6 +854,11 @@ export function parseBudgetState(value: unknown): BudgetState | null {
         .filter((item): item is Debt => item != null),
     ),
     categories: normalizeCategories(parsed.categories, expenses),
+    accountActivity: Array.isArray(parsed.accountActivity)
+      ? parsed.accountActivity
+          .map(normalizeAccountActivity)
+          .filter((item): item is AccountActivity => item != null)
+      : [],
     ...(updatedAt ? { updatedAt } : {}),
   }
 }
@@ -1107,6 +1159,57 @@ export function leftoverPaycheckDeposit(
   monthlyNet: number,
 ) {
   return Math.max(0, roundCents(monthlyNet - totalMonthlyExpenses(expenses)))
+}
+
+/** Whole dollars shown on the Deposits card for one paycheck. */
+export function depositCardBiweekly(monthlyNeed: number) {
+  const amount = monthlyNeed / 2
+  if (amount > 0) return Math.ceil(amount - 1e-9)
+  if (amount < 0) return Math.ceil(amount)
+  return 0
+}
+
+export function accountCashBalance(activity: AccountActivity[], accountId: string) {
+  return roundCents(
+    activity.reduce((sum, item) => {
+      if (item.accountId !== accountId) return sum
+      return sum + (item.kind === 'withdraw' ? -item.amount : item.amount)
+    }, 0),
+  )
+}
+
+export function paycheckDeposits({
+  paystubId,
+  payDate,
+  accounts,
+  expenses,
+  debts,
+  monthlyNet,
+}: {
+  paystubId: string
+  payDate: string
+  accounts: BankAccount[]
+  expenses: RecurringExpense[]
+  debts: Debt[]
+  monthlyNet: number
+}): Omit<AccountActivity, 'id'>[] {
+  return accounts.filter(accountInDeposits).flatMap((account) => {
+    const amount = depositCardBiweekly(
+      accountDepositNeed(expenses, debts, account, accounts, monthlyNet),
+    )
+    if (amount === 0) return []
+    return [
+      {
+        accountId: account.id,
+        kind: 'deposit' as const,
+        amount,
+        date: payDate,
+        note: 'Paycheck',
+        paystubId,
+        payDate,
+      },
+    ]
+  })
 }
 
 export function accountDepositNeed(

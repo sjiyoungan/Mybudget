@@ -16,6 +16,7 @@ import {
   loadBudget,
   saveBudget,
   withBudgetEdit,
+  type AccountActivity,
   type AccountKind,
   type AccountRole,
   type BankAccount,
@@ -54,9 +55,11 @@ function withLinkedDebts(current: BudgetState, debts: Debt[]) {
 
 type BudgetContextValue = {
   accounts: BankAccount[]
+  accountActivity: AccountActivity[]
   categories: ExpenseCategoryGroup[]
   expenses: RecurringExpense[]
   debts: Debt[]
+  addAccountActivity: (entries: Omit<AccountActivity, 'id'>[]) => void
   addAccount: (input: {
     name: string
     kind: AccountKind
@@ -142,6 +145,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
   const value = useMemo<BudgetContextValue>(
     () => ({
       accounts: currentState.accounts,
+      accountActivity: currentState.accountActivity ?? [],
       categories: currentState.categories,
       expenses: currentState.expenses,
       debts: debtsWithAffirmPlan(currentState.debts, loadDebtPlan().affirmLoans),
@@ -261,6 +265,28 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         setState((current) => {
           if (!current) return null
           return withBudgetEdit({ ...current, accounts })
+        })
+      },
+      addAccountActivity(entries) {
+        if (entries.length === 0) return
+        setState((current) => {
+          if (!current) return null
+          const existing = current.accountActivity ?? []
+          const next = entries.filter((entry) => {
+            if (!entry.payDate) return true
+            return !existing.some(
+              (item) =>
+                item.payDate === entry.payDate && item.accountId === entry.accountId,
+            )
+          })
+          if (next.length === 0) return current
+          return withBudgetEdit({
+            ...current,
+            accountActivity: [
+              ...existing,
+              ...next.map((entry) => ({ ...entry, id: crypto.randomUUID() })),
+            ],
+          })
         })
       },
       addDebt(input) {

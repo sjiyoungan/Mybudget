@@ -64,6 +64,7 @@ import { useBudget } from '@/lib/budget-context'
 import { averageMonthlyNet, currentMonthNet } from '@/lib/income'
 import { usePaystubs } from '@/lib/paystub-context'
 import {
+  accountCashBalance,
   accountDepositNeed,
   accountKindLabel,
   billsAccount,
@@ -100,6 +101,7 @@ import {
   storedAmountFromShownPayment,
   isDebtExpense,
   isLiveExpense,
+  type AccountActivity,
   type AccountKind,
   type Debt,
   type DebtType,
@@ -126,7 +128,7 @@ import {
   withLiveMonthlyBudget,
   type PlannerMonth,
 } from '@/lib/debt-plan'
-import { formatUsd, formatUsdNumber, formatUsdWholeNumberUp, formatUsdWholeUp } from '@/lib/format'
+import { formatShortDate, formatUsd, formatUsdNumber, formatUsdWholeNumberUp, formatUsdWholeUp } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 function parseAmount(value: string) {
@@ -2431,6 +2433,8 @@ export function ExpenseDetailCards() {
           <AccountsCard />
         </div>
       </section>
+
+      <AccountBalancesCard />
     </div>
   )
 }
@@ -3281,15 +3285,351 @@ function EditAccountsDialog({
   )
 }
 
-export function EditAccountsButton() {
-  const [open, setOpen] = useState(false)
+const ACCOUNT_BALANCE_GRID =
+  'sm:grid sm:w-full sm:grid-cols-[minmax(0,1.5fr)_5.5rem_3.5rem_2.75rem_5.75rem] sm:items-baseline sm:gap-x-3'
+
+const ACCOUNT_SECTIONS: { kind: AccountKind; label: string }[] = [
+  { kind: 'checking', label: 'Checking' },
+  { kind: 'debit', label: 'Debit' },
+  { kind: 'credit', label: 'Credit card' },
+]
+
+type ListedAccount = {
+  id: string
+  name: string
+  kind: AccountKind
+  lastFour: string
+  cvc: string
+}
+
+function todayIso(now = new Date()) {
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()}-${month}-${day}`
+}
+
+function listedAccounts(
+  accounts: { id: string; name: string; kind: AccountKind; lastFour: string; cvc?: string }[],
+  debts: { id: string; lender: string; lastFour?: string; type: Debt['type'] }[],
+): ListedAccount[] {
+  const accountIds = new Set(accounts.map((account) => account.id))
+  return [
+    ...accounts.map((account) => ({
+      id: account.id,
+      name: account.name,
+      kind: account.kind,
+      lastFour: account.lastFour,
+      cvc: account.kind === 'debit' ? account.cvc ?? '' : '',
+    })),
+    ...debts
+      .filter(
+        (debt) =>
+          debt.id !== AFFIRM_DEBT_ID &&
+          isCreditCardDebt(debt) &&
+          !accountIds.has(debt.id),
+      )
+      .map((debt) => ({
+        id: debt.id,
+        name: debt.lender,
+        kind: 'credit' as const,
+        lastFour: debt.lastFour ?? '',
+        cvc: '',
+      })),
+  ]
+}
+
+function activityForAccount(activity: AccountActivity[], accountId: string) {
+  return activity
+    .filter((item) => item.accountId === accountId)
+    .sort(
+      (left, right) =>
+        right.date.localeCompare(left.date) || right.id.localeCompare(left.id),
+    )
+}
+
+function AccountBalancesCard() {
+  const { accounts, debts, accountActivity } = useBudget()
+  const [editOpen, setEditOpen] = useState(false)
+  const [movement, setMovement] = useState<'deposit' | 'withdraw' | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const rows = useMemo(
+    () => listedAccounts(accounts, debts),
+    [accounts, debts],
+  )
+  const sections = ACCOUNT_SECTIONS.map((section) => ({
+    ...section,
+    rows: rows.filter((row) => row.kind === section.kind),
+  })).filter((section) => section.rows.length > 0)
+
   return (
     <>
-      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
-        Edit accounts
-      </Button>
-      <EditAccountsDialog open={open} onOpenChange={setOpen} />
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle>Accounts</CardTitle>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setMovement('deposit')}
+              >
+                Deposit
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setMovement('withdraw')}
+              >
+                Withdraw
+              </Button>
+              <CardGearButton
+                label="Edit accounts"
+                onClick={() => setEditOpen(true)}
+              />
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="grid gap-4">
+          {sections.length === 0 ? (
+            <EmptyNote>No accounts yet.</EmptyNote>
+          ) : (
+            <>
+              <div
+                className={cn(
+                  ACCOUNT_BALANCE_GRID,
+                  'text-muted-foreground hidden text-xs font-medium sm:grid',
+                )}
+              >
+                <span>Name</span>
+                <span>Type</span>
+                <span>Last four</span>
+                <span>CVC</span>
+                <span className="text-right">Balance</span>
+              </div>
+              {sections.map((section) => (
+                <section key={section.kind} className="grid gap-1">
+                  <h3 className="text-sm font-medium">{section.label}</h3>
+                  {section.rows.map((row) => {
+                    const selected = selectedId === row.id
+                    const history = activityForAccount(accountActivity, row.id)
+                    return (
+                      <div key={row.id}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedId((current) =>
+                              current === row.id ? null : row.id,
+                            )
+                          }
+                          className={cn(
+                            ACCOUNT_BALANCE_GRID,
+                            'hover-fill flex cursor-pointer flex-col gap-0.5 rounded-lg py-2 text-left',
+                            selected && 'hover-fill-active',
+                          )}
+                        >
+                          <span className="flex items-baseline justify-between gap-3 sm:contents">
+                            <span className="min-w-0 truncate">{row.name}</span>
+                            <span className="shrink-0 tabular-nums sm:hidden">
+                              {formatUsd(accountCashBalance(accountActivity, row.id))}
+                            </span>
+                          </span>
+                          <span className="text-muted-foreground text-sm sm:hidden">
+                            {[
+                              accountKindLabel(row.kind),
+                              row.lastFour,
+                              row.cvc,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                          <span className="text-muted-foreground hidden sm:block">
+                            {accountKindLabel(row.kind)}
+                          </span>
+                          <span className="text-muted-foreground hidden tabular-nums sm:block">
+                            {row.lastFour}
+                          </span>
+                          <span className="hidden tabular-nums sm:block">{row.cvc}</span>
+                          <span className="hidden text-right tabular-nums sm:block">
+                            {formatUsd(accountCashBalance(accountActivity, row.id))}
+                          </span>
+                        </button>
+                        {selected ? (
+                          <div className="grid gap-1 py-1 pl-2">
+                            {history.length === 0 ? (
+                              <p className="text-muted-foreground text-sm">
+                                No deposits or withdrawals yet.
+                              </p>
+                            ) : (
+                              history.map((item) => (
+                                <div
+                                  key={item.id}
+                                  className="grid grid-cols-[6.5rem_minmax(0,1fr)_6rem] items-baseline gap-3 text-sm"
+                                >
+                                  <span className="text-muted-foreground">
+                                    {formatShortDate(item.date)}
+                                  </span>
+                                  <span className="truncate">
+                                    {item.note ||
+                                      (item.kind === 'deposit' ? 'Deposit' : 'Withdraw')}
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      'text-right tabular-nums',
+                                      item.kind === 'withdraw' && 'text-muted-foreground',
+                                    )}
+                                  >
+                                    {formatUsd(
+                                      item.kind === 'withdraw' ? -item.amount : item.amount,
+                                    )}
+                                  </span>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </section>
+              ))}
+            </>
+          )}
+        </CardContent>
+      </Card>
+      <EditAccountsDialog open={editOpen} onOpenChange={setEditOpen} />
+      <AccountMovementDialog
+        kind={movement}
+        accounts={rows}
+        initialAccountId={selectedId ?? ''}
+        onOpenChange={(open) => {
+          if (!open) setMovement(null)
+        }}
+      />
     </>
+  )
+}
+
+function AccountMovementDialog({
+  kind,
+  accounts,
+  initialAccountId,
+  onOpenChange,
+}: {
+  kind: 'deposit' | 'withdraw' | null
+  accounts: ListedAccount[]
+  initialAccountId: string
+  onOpenChange: (open: boolean) => void
+}) {
+  const { addAccountActivity } = useBudget()
+  const [accountId, setAccountId] = useState(initialAccountId)
+  const [amount, setAmount] = useState('')
+  const [date, setDate] = useState(todayIso)
+  const [note, setNote] = useState('')
+  const open = kind != null
+  const parsed = parseAmount(amount)
+  const canSave =
+    accountId !== '' &&
+    parsed != null &&
+    parsed > 0 &&
+    /^\d{4}-\d{2}-\d{2}$/.test(date)
+
+  useEffect(() => {
+    if (!open) return
+    setAccountId(initialAccountId)
+    setAmount('')
+    setDate(todayIso())
+    setNote('')
+  }, [open, kind, initialAccountId])
+
+  function save() {
+    if (!kind || !canSave || parsed == null) return
+    addAccountActivity([
+      {
+        accountId,
+        kind,
+        amount: roundCents(parsed),
+        date,
+        note: note.trim(),
+      },
+    ])
+    onOpenChange(false)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{kind === 'withdraw' ? 'Withdraw' : 'Deposit'}</DialogTitle>
+        </DialogHeader>
+        <div className="grid gap-3">
+          <label className="grid gap-1.5 text-sm">
+            Account
+            <Select
+              value={accountId || undefined}
+              onValueChange={setAccountId}
+            >
+              <SelectTrigger aria-label="Account" className="w-full">
+                <SelectValue placeholder="Select an account" />
+              </SelectTrigger>
+              <SelectContent>
+                {ACCOUNT_SECTIONS.map((section) => {
+                  const options = accounts.filter((account) => account.kind === section.kind)
+                  if (options.length === 0) return null
+                  return (
+                    <SelectGroup key={section.kind}>
+                      <SelectLabel>{section.label}</SelectLabel>
+                      {options.map((account) => (
+                        <SelectItem key={account.id} value={account.id}>
+                          {account.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )
+                })}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="grid gap-1.5 text-sm">
+            Amount
+            <Input
+              inputMode="decimal"
+              placeholder="0.00"
+              aria-label="Amount"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+            />
+          </label>
+          <label className="grid gap-1.5 text-sm">
+            Date
+            <Input
+              type="date"
+              aria-label="Date"
+              value={date}
+              onChange={(event) => setDate(event.target.value)}
+            />
+          </label>
+          <label className="grid gap-1.5 text-sm">
+            Note
+            <Input
+              placeholder="Note"
+              aria-label="Note"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          </label>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button type="button" disabled={!canSave} onClick={save}>
+            {kind === 'withdraw' ? 'Withdraw' : 'Deposit'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

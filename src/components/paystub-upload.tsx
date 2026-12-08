@@ -20,7 +20,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { paycheckDeposits } from '@/lib/budget'
+import { useBudget } from '@/lib/budget-context'
 import { formatLongDate } from '@/lib/format'
+import { averageMonthlyNet } from '@/lib/income'
 import { parseAdpPaystub, type Paystub } from '@/lib/paystub'
 import { usePaystubs } from '@/lib/paystub-context'
 import { requestAddTransaction } from '@/lib/spending-context'
@@ -72,6 +75,7 @@ export function PaystubUploadButton({
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { paystubs, upsertPaystub } = usePaystubs()
+  const { accounts, expenses, debts, addAccountActivity } = useBudget()
   const inputRef = useRef<HTMLInputElement>(null)
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(
     null,
@@ -81,6 +85,24 @@ export function PaystubUploadButton({
   const addingSpend = pathname === '/spending'
 
   const busy = progress != null
+
+  function saveNewPaystub(stub: Paystub) {
+    upsertPaystub(stub)
+    const year = new Date().getFullYear()
+    const stubs = stub.payDate.startsWith(String(year))
+      ? [...paystubs.filter((item) => item.payDate !== stub.payDate), stub]
+      : paystubs
+    addAccountActivity(
+      paycheckDeposits({
+        paystubId: stub.id,
+        payDate: stub.payDate,
+        accounts,
+        expenses,
+        debts,
+        monthlyNet: averageMonthlyNet(stubs, year),
+      }),
+    )
+  }
 
   async function handleFiles(fileList: FileList) {
     const files = [...fileList]
@@ -101,7 +123,7 @@ export function PaystubUploadButton({
           setPendingStub(stub)
           return
         }
-        upsertPaystub(stub)
+        saveNewPaystub(stub)
       } catch (caught) {
         setMessage(
           caught instanceof Error
@@ -128,7 +150,7 @@ export function PaystubUploadButton({
           skipped += 1
           continue
         }
-        upsertPaystub(stub)
+        saveNewPaystub(stub)
         knownDates.add(stub.payDate)
         saved += 1
       } catch (caught) {
