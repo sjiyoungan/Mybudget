@@ -3099,6 +3099,7 @@ function EditAccountsDialog({
           ...(virtual ? { virtualCard: true as const } : {}),
           ...(virtual?.lastFour ? { virtualLastFour: virtual.lastFour } : {}),
           ...(virtual?.cvc ? { virtualCvc: virtual.cvc } : {}),
+          ...(current?.trackBalance ? { trackBalance: true as const } : {}),
         }
         if (!isDepositAccount(draft.kind) || !current || current.inDeposits === false) {
           return { ...next, inDeposits: false as const }
@@ -3440,7 +3441,7 @@ function EditAccountsDialog({
 }
 
 const ACCOUNT_BALANCE_GRID =
-  'grid w-full grid-cols-6 items-start gap-x-3'
+  'grid w-full grid-cols-[1.25rem_repeat(6,minmax(0,1fr))] items-start gap-x-3'
 
 const ACCOUNT_SECTIONS: { kind: AccountKind; label: string }[] = [
   { kind: 'checking', label: 'Checking' },
@@ -3457,6 +3458,7 @@ type ListedAccount = {
   physicalCvc: string
   virtualLastFour: string
   virtualCvc: string
+  trackBalance: boolean
 }
 
 function todayIso(now = new Date()) {
@@ -3475,6 +3477,7 @@ function listedAccounts(
     physicalCvc?: string
     virtualLastFour?: string
     virtualCvc?: string
+    trackBalance?: boolean
   }[],
   debts: { id: string; lender: string; lastFour?: string; type: Debt['type'] }[],
 ): ListedAccount[] {
@@ -3489,6 +3492,7 @@ function listedAccounts(
       physicalCvc: account.physicalCvc ?? '',
       virtualLastFour: account.virtualLastFour ?? '',
       virtualCvc: account.virtualCvc ?? '',
+      trackBalance: account.trackBalance === true,
     })),
     ...debts
       .filter(
@@ -3506,6 +3510,7 @@ function listedAccounts(
         physicalCvc: '',
         virtualLastFour: '',
         virtualCvc: '',
+        trackBalance: false,
       })),
   ]
 }
@@ -3520,7 +3525,7 @@ function activityForAccount(activity: AccountActivity[], accountId: string) {
 }
 
 function AccountBalancesCard() {
-  const { accounts, debts, accountActivity } = useBudget()
+  const { accounts, debts, accountActivity, replaceAccounts } = useBudget()
   const [editOpen, setEditOpen] = useState(false)
   const [movement, setMovement] = useState<'deposit' | 'withdraw' | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -3532,6 +3537,35 @@ function AccountBalancesCard() {
     ...section,
     rows: rows.filter((row) => row.kind === section.kind),
   })).filter((section) => section.rows.length > 0)
+
+  function setTracked(row: ListedAccount, track: boolean) {
+    const existing = accounts.find((account) => account.id === row.id)
+    if (existing) {
+      replaceAccounts(
+        accounts.map((account) => {
+          if (account.id !== row.id) return account
+          if (track) return { ...account, trackBalance: true }
+          return { ...account, trackBalance: undefined }
+        }),
+      )
+      return
+    }
+    if (!track) return
+    replaceAccounts([
+      ...accounts,
+      {
+        id: row.id,
+        name: row.name,
+        kind: row.kind,
+        lastFour: row.lastFour,
+        role: 'other',
+        purpose: '',
+        balance: 0,
+        inDeposits: false,
+        trackBalance: true,
+      },
+    ])
+  }
 
   return (
     <>
@@ -3574,6 +3608,7 @@ function AccountBalancesCard() {
                   'text-muted-foreground text-xs font-medium',
                 )}
               >
+                <span />
                 <span className="min-w-0">Name</span>
                 <span className="min-w-0">Type</span>
                 <span className="min-w-0">Account</span>
@@ -3600,19 +3635,29 @@ function AccountBalancesCard() {
                     ].filter((line) => line != null)
                     return (
                       <div key={row.id}>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSelectedId((current) =>
-                              current === row.id ? null : row.id,
-                            )
-                          }
+                        <div
                           className={cn(
                             ACCOUNT_BALANCE_GRID,
-                            'hover-fill cursor-pointer rounded-lg py-2 text-left',
+                            'hover-fill rounded-lg py-2',
                             selected && 'hover-fill-active',
                           )}
                         >
+                          <input
+                            type="checkbox"
+                            className="mt-0.5 size-4 justify-self-center"
+                            checked={row.trackBalance}
+                            aria-label={`Track balance for ${row.name}`}
+                            onChange={(event) => setTracked(row, event.target.checked)}
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedId((current) =>
+                                current === row.id ? null : row.id,
+                              )
+                            }
+                            className="col-span-6 grid cursor-pointer grid-cols-subgrid items-start gap-x-3 text-left"
+                          >
                           <span className="min-w-0 truncate">{row.name}</span>
                           <span className="text-muted-foreground min-w-0 truncate">
                             {accountKindLabel(row.kind)}
@@ -3647,9 +3692,12 @@ function AccountBalancesCard() {
                             ) : null}
                           </span>
                           <span className="min-w-0 text-right tabular-nums">
-                            {formatUsd(accountCashBalance(accountActivity, row.id))}
+                            {row.trackBalance
+                              ? formatUsd(accountCashBalance(accountActivity, row.id))
+                              : null}
                           </span>
-                        </button>
+                          </button>
+                        </div>
                         {selected ? (
                           <div className="grid gap-1 py-1 pl-2">
                             {history.length === 0 ? (
@@ -3697,8 +3745,12 @@ function AccountBalancesCard() {
       <EditAccountsDialog open={editOpen} onOpenChange={setEditOpen} />
       <AccountMovementDialog
         kind={movement}
-        accounts={rows}
-        initialAccountId={selectedId ?? ''}
+        accounts={rows.filter((row) => row.trackBalance)}
+        initialAccountId={
+          rows.some((row) => row.id === selectedId && row.trackBalance)
+            ? selectedId ?? ''
+            : ''
+        }
         onOpenChange={(open) => {
           if (!open) setMovement(null)
         }}

@@ -30,6 +30,8 @@ export type BankAccount = {
   balance: number
   /** Checking and debit accounts stay off Deposits until they are added there. */
   inDeposits?: boolean
+  /** Cash balance is tracked only after this account is checked on the Accounts card. */
+  trackBalance?: boolean
 }
 
 export type AccountActivityKind = 'deposit' | 'withdraw'
@@ -727,6 +729,7 @@ function normalizeAccount(value: unknown): BankAccount | null {
     purpose,
     balance: typeof item.balance === 'number' ? item.balance : 0,
     ...(item.inDeposits === false ? { inDeposits: false } : {}),
+    ...(item.trackBalance === true ? { trackBalance: true } : {}),
     ...(physicalCard ? { physicalCard: true } : {}),
     ...(physicalLastFour ? { physicalLastFour } : {}),
     ...(physicalCvc ? { physicalCvc } : {}),
@@ -1225,7 +1228,7 @@ export function paycheckDeposits({
   debts: Debt[]
   monthlyNet: number
 }): Omit<AccountActivity, 'id'>[] {
-  return accounts.filter(accountInDeposits).flatMap((account) => {
+  return accounts.filter((account) => accountInDeposits(account) && account.trackBalance).flatMap((account) => {
     const amount = depositCardBiweekly(
       accountDepositNeed(expenses, debts, account, accounts, monthlyNet),
     )
