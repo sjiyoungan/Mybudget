@@ -3091,10 +3091,20 @@ function EditAccountsDialog({
           }}
         >
           <div className="-ml-3.5 -mr-4 border-b pr-4 pb-4 pl-3.5">
-            <DialogHeader>
+            <DialogHeader className="flex-row items-center justify-between pr-1">
               <DialogTitle className="pl-2.5 text-2xl tracking-tight">
                 Edit accounts
               </DialogTitle>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                onClick={addAccountRow}
+                aria-label="Add account"
+                title="Add account"
+              >
+                <Plus className="size-4" />
+              </Button>
             </DialogHeader>
           </div>
 
@@ -3190,15 +3200,6 @@ function EditAccountsDialog({
                 </Button>
               </div>
             ))}
-            <Button
-              type="button"
-              variant="outline"
-              className="gap-1"
-              onClick={addAccountRow}
-            >
-              <Plus className="size-3.5" />
-              Add account
-            </Button>
           </div>
 
           <DialogFooter className="-ml-3.5 -mr-4 mt-5 items-center px-6 py-4 sm:justify-end sm:gap-4">
