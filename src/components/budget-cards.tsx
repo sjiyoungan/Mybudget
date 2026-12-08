@@ -3583,14 +3583,18 @@ function EditAccountsDialog({
             </div>
             <div className="mt-4 grid gap-8">
             {editSections.map((section) => (
-              <section key={section.id} className="grid gap-2">
+              <section key={section.id} className="grid">
                 <h3 className="border-border border-b pb-2 text-sm font-medium">
                   {section.label}
                 </h3>
-                {section.rows.map((draft) => (
+                {section.rows.map((draft, index) => (
               <div
                 key={draft.id}
-                className={ACCOUNT_EDIT_GRID}
+                className={cn(
+                  ACCOUNT_EDIT_GRID,
+                  'pt-2',
+                  index < section.rows.length - 1 && 'border-border border-b pb-2',
+                )}
               >
                 <input
                   type="checkbox"
