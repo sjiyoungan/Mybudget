@@ -2875,6 +2875,18 @@ type AccountDraft = {
   kind: AccountKind
 }
 
+const ACCOUNT_KIND_ORDER: Record<AccountKind, number> = {
+  checking: 0,
+  debit: 1,
+  credit: 2,
+}
+
+function sortAccountsByKind(drafts: AccountDraft[]) {
+  return [...drafts].sort(
+    (left, right) => ACCOUNT_KIND_ORDER[left.kind] - ACCOUNT_KIND_ORDER[right.kind],
+  )
+}
+
 function accountSnapshot(drafts: AccountDraft[]) {
   return JSON.stringify(
     drafts.map((draft) => ({
@@ -2927,8 +2939,9 @@ function EditAccountsDialog({
           kind: 'credit' as const,
         })),
     ]
-    setDrafts(next)
-    setBaseline(accountSnapshot(next))
+    const sorted = sortAccountsByKind(next)
+    setDrafts(sorted)
+    setBaseline(accountSnapshot(sorted))
     setConfirmOpen(false)
     setRemoveId(null)
     setFocusId(null)
