@@ -3765,7 +3765,7 @@ function EditAccountsDialog({
 }
 
 const ACCOUNT_BALANCE_GRID =
-  'grid w-full grid-cols-6 items-start gap-x-[40px]'
+  'grid w-full grid-cols-[repeat(5,minmax(0,1fr))_6.5rem] items-start gap-x-[40px]'
 
 type ListedAccount = {
   id: string
@@ -3924,7 +3924,7 @@ function AccountBalancesCard() {
                 <span className="min-w-0">For</span>
                 <span className="min-w-0">Card</span>
                 <span className="min-w-0">CVC</span>
-                <span className="min-w-0">Balance</span>
+                <span className="min-w-0 text-right">Balance</span>
               </div>
               <div className="grid gap-8">
               {sections.map((section) => (
@@ -4008,7 +4008,7 @@ function AccountBalancesCard() {
                               </span>
                             ) : null}
                           </span>
-                          <span className="min-w-0 tabular-nums">
+                          <span className="min-w-0 text-right tabular-nums whitespace-nowrap">
                             {row.trackBalance
                               ? formatUsd(accountCashBalance(accountActivity, row.id))
                               : null}
