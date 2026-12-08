@@ -2689,7 +2689,7 @@ const purposeColClass = 'min-w-0 truncate'
 const ACCOUNT_ROW_GRID =
   'grid w-full min-w-0 grid-cols-[minmax(9rem,max-content)_minmax(0,1fr)_4.5rem] items-baseline gap-x-8'
 const ACCOUNT_EDIT_GRID =
-  'grid grid-cols-[minmax(8rem,14rem)_8.5rem_5.5rem_minmax(18rem,auto)_28px] items-start gap-2'
+  'grid grid-cols-[3.5rem_minmax(8rem,14rem)_8.5rem_5.5rem_minmax(18rem,auto)_28px] items-start gap-2'
 
 export function CardGearButton({
   label,
@@ -2886,6 +2886,7 @@ type AccountDraft = {
   lastFour: string
   cards: AccountCardDraft[]
   kind: string
+  trackBalance: boolean
 }
 
 function cardsFromAccount(account: {
@@ -2935,6 +2936,7 @@ function accountSnapshot(drafts: AccountDraft[]) {
       lastFour: draft.lastFour,
       cards: draft.cards,
       kind: draft.kind,
+      trackBalance: draft.trackBalance,
     })),
   )
 }
@@ -3076,6 +3078,7 @@ function EditAccountsDialog({
         lastFour: account.lastFour,
         cards: cardsFromAccount(account),
         kind: account.kind,
+        trackBalance: account.trackBalance === true,
       })),
       ...debts
         .filter(
@@ -3090,6 +3093,7 @@ function EditAccountsDialog({
           lastFour: debt.lastFour ?? '',
           cards: [],
           kind: 'credit' as const,
+          trackBalance: false,
         })),
     ]
     const sorted = sortAccountsByKind(next, accountTypes)
@@ -3210,7 +3214,7 @@ function EditAccountsDialog({
           ...(virtual ? { virtualCard: true as const } : {}),
           ...(virtual?.lastFour ? { virtualLastFour: virtual.lastFour } : {}),
           ...(virtual?.cvc ? { virtualCvc: virtual.cvc } : {}),
-          ...(current?.trackBalance ? { trackBalance: true as const } : {}),
+          ...(draft.trackBalance ? { trackBalance: true as const } : {}),
         }
         if (!isDepositAccount(draft.kind) || !current || current.inDeposits === false) {
           return { ...next, inDeposits: false as const }
@@ -3249,6 +3253,7 @@ function EditAccountsDialog({
         lastFour: '',
         cards: [],
         kind: accountTypes[0]?.id ?? 'checking',
+        trackBalance: false,
       },
     ])
   }
@@ -3304,6 +3309,7 @@ function EditAccountsDialog({
                 'text-xs font-medium text-muted-foreground',
               )}
             >
+              <span>Track</span>
               <span className={DEBT_LABEL_LEFT}>Name</span>
               <span>Type</span>
               <span>Account</span>
@@ -3315,6 +3321,15 @@ function EditAccountsDialog({
                 key={draft.id}
                 className={ACCOUNT_EDIT_GRID}
               >
+                <input
+                  type="checkbox"
+                  className="mt-2 size-4 justify-self-center"
+                  checked={draft.trackBalance}
+                  aria-label={`Track balance for ${draft.name || 'account'}`}
+                  onChange={(event) =>
+                    updateDraft(draft.id, { trackBalance: event.target.checked })
+                  }
+                />
                 <Input
                   className={cn('h-8', EDIT_GHOST_FIELD)}
                   value={draft.name}
@@ -3580,7 +3595,7 @@ function EditAccountsDialog({
 }
 
 const ACCOUNT_BALANCE_GRID =
-  'grid w-full grid-cols-[1.25rem_repeat(5,minmax(0,1fr))] items-start gap-x-[40px]'
+  'grid w-full grid-cols-5 items-start gap-x-[40px]'
 
 type ListedAccount = {
   id: string
@@ -3658,7 +3673,7 @@ function activityForAccount(activity: AccountActivity[], accountId: string) {
 }
 
 function AccountBalancesCard() {
-  const { accounts, accountTypes, debts, accountActivity, replaceAccounts } = useBudget()
+  const { accounts, accountTypes, debts, accountActivity } = useBudget()
   const [editOpen, setEditOpen] = useState(false)
   const [movement, setMovement] = useState<'deposit' | 'withdraw' | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -3682,35 +3697,6 @@ function AccountBalancesCard() {
         : []
     })(),
   ].filter((section) => section.rows.length > 0)
-
-  function setTracked(row: ListedAccount, track: boolean) {
-    const existing = accounts.find((account) => account.id === row.id)
-    if (existing) {
-      replaceAccounts(
-        accounts.map((account) => {
-          if (account.id !== row.id) return account
-          if (track) return { ...account, trackBalance: true }
-          return { ...account, trackBalance: undefined }
-        }),
-      )
-      return
-    }
-    if (!track) return
-    replaceAccounts([
-      ...accounts,
-      {
-        id: row.id,
-        name: row.name,
-        kind: row.kind,
-        lastFour: row.lastFour,
-        role: 'other',
-        purpose: '',
-        balance: 0,
-        inDeposits: false,
-        trackBalance: true,
-      },
-    ])
-  }
 
   return (
     <>
@@ -3759,7 +3745,6 @@ function AccountBalancesCard() {
                   'text-muted-foreground hidden text-xs font-medium lg:grid',
                 )}
               >
-                <span />
                 <span className="min-w-0">Name</span>
                 <span className="min-w-0">Account</span>
                 <span className="min-w-0">Card</span>
@@ -3797,29 +3782,19 @@ function AccountBalancesCard() {
                               : null}
                           </span>
                         </button>
-                        <div
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedId((current) =>
+                              current === row.id ? null : row.id,
+                            )
+                          }
                           className={cn(
                             ACCOUNT_BALANCE_GRID,
-                            'hover-fill hidden rounded-lg py-2 lg:grid',
+                            'hover-fill hidden cursor-pointer rounded-lg py-2 text-left lg:grid',
                             selected && 'hover-fill-active',
                           )}
                         >
-                          <input
-                            type="checkbox"
-                            className="mt-0.5 size-4 justify-self-center"
-                            checked={row.trackBalance}
-                            aria-label={`Track balance for ${row.name}`}
-                            onChange={(event) => setTracked(row, event.target.checked)}
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSelectedId((current) =>
-                                current === row.id ? null : row.id,
-                              )
-                            }
-                            className="col-span-5 grid cursor-pointer grid-cols-subgrid items-start text-left"
-                          >
                           <span className="min-w-0 truncate">{row.name}</span>
                           <span className="text-muted-foreground min-w-0 truncate tabular-nums">
                             {row.lastFour}
@@ -3855,8 +3830,7 @@ function AccountBalancesCard() {
                               ? formatUsd(accountCashBalance(accountActivity, row.id))
                               : null}
                           </span>
-                          </button>
-                        </div>
+                        </button>
                         {selected ? (
                           <div className="hidden gap-1 py-1 pl-2 lg:grid">
                             {history.length === 0 ? (
@@ -3909,7 +3883,6 @@ function AccountBalancesCard() {
         onOpenChange={(open) => {
           if (!open) setDrawerId(null)
         }}
-        onTrack={setTracked}
       />
       <AccountMovementDialog
         kind={movement}
@@ -3932,13 +3905,11 @@ function AccountBalanceDrawer({
   types,
   activity,
   onOpenChange,
-  onTrack,
 }: {
   row: ListedAccount | null
   types: { id: string; name: string }[]
   activity: AccountActivity[]
   onOpenChange: (open: boolean) => void
-  onTrack: (row: ListedAccount, track: boolean) => void
 }) {
   const history = row ? activityForAccount(activity, row.id) : []
   const cardLines = [
@@ -3958,16 +3929,6 @@ function AccountBalanceDrawer({
         </DrawerHeader>
         {row ? (
           <div className="grid gap-5 overflow-y-auto px-4 pb-6">
-            <label className="flex items-center justify-between gap-3">
-              <span>Track balance</span>
-              <input
-                type="checkbox"
-                className="size-4"
-                checked={row.trackBalance}
-                aria-label={`Track balance for ${row.name}`}
-                onChange={(event) => onTrack(row, event.target.checked)}
-              />
-            </label>
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-[40px] gap-y-3">
               <span className="text-muted-foreground">Type</span>
               <span>{accountKindLabel(row.kind, types)}</span>
