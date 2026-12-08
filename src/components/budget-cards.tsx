@@ -3408,9 +3408,12 @@ function AccountBalancesCard() {
                 <span>CVC</span>
                 <span className="text-right">Balance</span>
               </div>
+              <div className="grid gap-8">
               {sections.map((section) => (
                 <section key={section.kind} className="grid gap-1">
-                  <h3 className="text-sm font-medium">{section.label}</h3>
+                  <h3 className="border-border border-b pb-2 text-sm font-medium">
+                    {section.label}
+                  </h3>
                   {section.rows.map((row) => {
                     const selected = selectedId === row.id
                     const history = activityForAccount(accountActivity, row.id)
@@ -3494,6 +3497,7 @@ function AccountBalancesCard() {
                   })}
                 </section>
               ))}
+              </div>
             </>
           )}
         </CardContent>
