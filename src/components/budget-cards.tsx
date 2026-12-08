@@ -2689,7 +2689,7 @@ const purposeColClass = 'min-w-0 truncate'
 const ACCOUNT_ROW_GRID =
   'grid w-full min-w-0 grid-cols-[minmax(0,1.4fr)_4.5rem_minmax(0,1fr)_4.5rem] items-baseline gap-x-8'
 const ACCOUNT_EDIT_GRID =
-  'grid grid-cols-[3.5rem_minmax(8rem,14rem)_8.5rem_5.5rem_minmax(18rem,auto)_28px] items-start gap-2'
+  'grid grid-cols-[3.5rem_minmax(8rem,14rem)_8.5rem_5.5rem_minmax(7rem,11rem)_minmax(18rem,auto)_28px] items-start gap-2'
 
 export function CardGearButton({
   label,
@@ -2877,6 +2877,8 @@ type AccountDraft = {
   id: string
   name: string
   lastFour: string
+  /** What this account is for. The Deposits and Accounts cards read this. */
+  purpose: string
   cards: AccountCardDraft[]
   kind: string
   trackBalance: boolean
@@ -2927,6 +2929,7 @@ function accountSnapshot(drafts: AccountDraft[]) {
       id: draft.id,
       name: draft.name.trim(),
       lastFour: draft.lastFour,
+      purpose: draft.purpose.trim(),
       cards: draft.cards,
       kind: draft.kind,
       trackBalance: draft.trackBalance,
@@ -3224,6 +3227,7 @@ function AddAccountDialog({
       id: crypto.randomUUID(),
       name: '',
       lastFour: '',
+      purpose: '',
       cards: [],
       kind: types[0]?.id ?? 'checking',
       trackBalance: false,
@@ -3263,6 +3267,13 @@ function AddAccountDialog({
               aria-label="Account name"
               onChange={(event) => setDraft({ ...draft, name: event.target.value })}
             />
+            <Input
+              className={cn('h-8', EDIT_GHOST_FIELD)}
+              value={draft.purpose}
+              placeholder="For"
+              aria-label="What this account is for"
+              onChange={(event) => setDraft({ ...draft, purpose: event.target.value })}
+            />
             <AccountKindSelect
               value={draft.kind}
               types={types}
@@ -3298,7 +3309,11 @@ function AddAccountDialog({
             disabled={!canSave || !draft}
             onClick={() => {
               if (!draft || !canSave) return
-              onSave({ ...draft, name: draft.name.trim() })
+              onSave({
+                ...draft,
+                name: draft.name.trim(),
+                purpose: draft.purpose.trim(),
+              })
               onOpenChange(false)
             }}
           >
@@ -3334,6 +3349,7 @@ function EditAccountsDialog({
         id: account.id,
         name: account.name,
         lastFour: account.lastFour,
+        purpose: account.purpose ?? '',
         cards: cardsFromAccount(account),
         kind: account.kind,
         trackBalance: account.trackBalance === true,
@@ -3349,6 +3365,7 @@ function EditAccountsDialog({
           id: debt.id,
           name: debt.lender,
           lastFour: debt.lastFour ?? '',
+          purpose: '',
           cards: [],
           kind: 'credit' as const,
           trackBalance: false,
@@ -3451,7 +3468,7 @@ function EditAccountsDialog({
           kind: draft.kind,
           lastFour: draft.lastFour,
           role: current?.role ?? 'other',
-          purpose: current?.purpose ?? '',
+          purpose: draft.purpose.trim(),
           balance: current?.balance ?? 0,
           ...(physical ? { physicalCard: true as const } : {}),
           ...(physical?.lastFour ? { physicalLastFour: physical.lastFour } : {}),
@@ -3559,6 +3576,7 @@ function EditAccountsDialog({
               <span className={DEBT_LABEL_LEFT}>Name</span>
               <span>Type</span>
               <span>Account</span>
+              <span>For</span>
               <span>Card</span>
               <span />
             </div>
@@ -3609,6 +3627,15 @@ function EditAccountsDialog({
                   inputMode="numeric"
                   maxLength={4}
                   aria-label="Account last four"
+                />
+                <Input
+                  className={cn('h-8', EDIT_GHOST_FIELD)}
+                  value={draft.purpose}
+                  onChange={(event) =>
+                    updateDraft(draft.id, { purpose: event.target.value })
+                  }
+                  placeholder="For"
+                  aria-label="What this account is for"
                 />
                 <AccountCardsField
                   cards={draft.cards}
@@ -3733,13 +3760,14 @@ function EditAccountsDialog({
 }
 
 const ACCOUNT_BALANCE_GRID =
-  'grid w-full grid-cols-5 items-start gap-x-[40px]'
+  'grid w-full grid-cols-6 items-start gap-x-[40px]'
 
 type ListedAccount = {
   id: string
   name: string
   kind: string
   lastFour: string
+  purpose: string
   physicalLastFour: string
   physicalCvc: string
   virtualLastFour: string
@@ -3759,6 +3787,7 @@ function listedAccounts(
     name: string
     kind: string
     lastFour: string
+    purpose?: string
     physicalLastFour?: string
     physicalCvc?: string
     virtualLastFour?: string
@@ -3774,6 +3803,7 @@ function listedAccounts(
       name: account.name,
       kind: account.kind,
       lastFour: account.lastFour,
+      purpose: account.purpose ?? '',
       physicalLastFour: account.physicalLastFour ?? '',
       physicalCvc: account.physicalCvc ?? '',
       virtualLastFour: account.virtualLastFour ?? '',
@@ -3792,6 +3822,7 @@ function listedAccounts(
         name: debt.lender,
         kind: 'credit' as const,
         lastFour: debt.lastFour ?? '',
+        purpose: '',
         physicalLastFour: '',
         physicalCvc: '',
         virtualLastFour: '',
@@ -3885,6 +3916,7 @@ function AccountBalancesCard() {
               >
                 <span className="min-w-0">Name</span>
                 <span className="min-w-0">Account</span>
+                <span className="min-w-0">For</span>
                 <span className="min-w-0">Card</span>
                 <span className="min-w-0">CVC</span>
                 <span className="min-w-0 text-right">Balance</span>
@@ -3936,6 +3968,9 @@ function AccountBalancesCard() {
                           <span className="min-w-0 truncate">{row.name}</span>
                           <span className="text-muted-foreground min-w-0 truncate tabular-nums">
                             {row.lastFour}
+                          </span>
+                          <span className="text-muted-foreground min-w-0 truncate">
+                            {row.purpose}
                           </span>
                           <span className="min-w-0">
                             {cardLines.length > 0 ? (
@@ -4072,6 +4107,8 @@ function AccountBalanceDrawer({
               <span>{accountKindLabel(row.kind, types)}</span>
               <span className="text-muted-foreground">Account</span>
               <span className="tabular-nums">{row.lastFour}</span>
+              <span className="text-muted-foreground">For</span>
+              <span className="min-w-0 truncate">{row.purpose}</span>
               {cardLines.map((line) => (
                 <span key={line.label} className="contents">
                   <span className="text-muted-foreground">{line.label}</span>
@@ -4249,14 +4286,13 @@ function AccountMovementDialog({
 }
 
 const DEPOSIT_EDIT_GRID =
-  'grid grid-cols-[minmax(10rem,14rem)_minmax(7rem,10rem)_5.5rem_7rem_28px] items-center gap-2'
+  'grid grid-cols-[minmax(10rem,14rem)_5.5rem_7rem_28px] items-center gap-2'
 
 type DepositDraft = {
   id: string
   name: string
   kind: 'checking' | 'debit'
   lastFour: string
-  purpose: string
   leftover: boolean
   isNew: boolean
 }
@@ -4268,7 +4304,6 @@ function depositSnapshot(drafts: DepositDraft[]) {
       name: draft.name.trim(),
       kind: draft.kind,
       lastFour: draft.lastFour,
-      purpose: draft.purpose.trim(),
       leftover: draft.leftover,
       isNew: draft.isNew,
     })),
@@ -4302,7 +4337,6 @@ function DepositSettingsDialog({
         name: account.name,
         kind: account.kind === 'debit' ? ('debit' as const) : ('checking' as const),
         lastFour: account.lastFour,
-        purpose: account.purpose ?? '',
         leftover: account.role === 'overflow',
         isNew: false,
       }))
@@ -4345,7 +4379,6 @@ function DepositSettingsDialog({
         name: account.name,
         kind: account.kind === 'debit' ? 'debit' : 'checking',
         lastFour: account.lastFour,
-        purpose: account.purpose ?? '',
         leftover: false,
         isNew: false,
       },
@@ -4362,7 +4395,6 @@ function DepositSettingsDialog({
         name: '',
         kind: 'checking',
         lastFour: '',
-        purpose: '',
         leftover: false,
         isNew: true,
       },
@@ -4396,7 +4428,6 @@ function DepositSettingsDialog({
         else if (role === 'overflow') role = 'other'
         return {
           ...account,
-          purpose: draft.purpose.trim(),
           role,
           inDeposits: true,
         }
@@ -4420,7 +4451,7 @@ function DepositSettingsDialog({
         kind: draft.kind,
         lastFour: draft.lastFour,
         role: draft.id === leftoverId ? ('overflow' as const) : ('other' as const),
-        purpose: draft.purpose.trim(),
+        purpose: '',
         balance: 0,
         inDeposits: true,
       }))
@@ -4459,7 +4490,6 @@ function DepositSettingsDialog({
           <div className="mt-5 max-h-[min(70vh,40rem)] space-y-2 overflow-y-auto">
             <div className={cn(DEPOSIT_EDIT_GRID, 'text-xs font-medium text-muted-foreground')}>
               <span className={DEBT_LABEL_LEFT}>Account</span>
-              <span>For</span>
               <span className="text-right">Bi-weekly</span>
               <span className="text-center leading-tight">Rest of paycheck</span>
               <span />
@@ -4530,15 +4560,6 @@ function DepositSettingsDialog({
                       ) : null}
                     </span>
                   )}
-                  <Input
-                    className={cn('h-8', EDIT_GHOST_FIELD)}
-                    value={draft.purpose}
-                    placeholder="For"
-                    aria-label="What this deposit is for"
-                    onChange={(event) =>
-                      updateDraft(draft.id, { purpose: event.target.value })
-                    }
-                  />
                   <span className="text-muted-foreground text-right text-xs tabular-nums">
                     {formatUsdWholeUp(amount / 2)}
                   </span>
