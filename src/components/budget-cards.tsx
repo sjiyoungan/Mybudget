@@ -3622,10 +3622,13 @@ function AccountBalancesCard() {
                           </span>
                           <span className="min-w-0">
                             {cardLines.length > 0 ? (
-                              <span className="grid gap-0.5">
+                              <span className="grid w-full gap-0.5">
                                 {cardLines.map((line) => (
-                                  <span key={line.label} className="leading-5">
-                                    <span className="text-muted-foreground">{line.label} </span>
+                                  <span
+                                    key={line.label}
+                                    className="flex items-baseline justify-between gap-2 leading-5"
+                                  >
+                                    <span className="text-muted-foreground">{line.label}</span>
                                     <span className="tabular-nums">{line.lastFour}</span>
                                   </span>
                                 ))}
