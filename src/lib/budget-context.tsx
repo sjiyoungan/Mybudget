@@ -18,6 +18,8 @@ import {
   withBudgetEdit,
   type AccountActivity,
   type AccountKind,
+  type AccountType,
+  DEFAULT_ACCOUNT_TYPES,
   type AccountRole,
   type BankAccount,
   type BudgetState,
@@ -55,6 +57,7 @@ function withLinkedDebts(current: BudgetState, debts: Debt[]) {
 
 type BudgetContextValue = {
   accounts: BankAccount[]
+  accountTypes: AccountType[]
   accountActivity: AccountActivity[]
   categories: ExpenseCategoryGroup[]
   expenses: RecurringExpense[]
@@ -77,6 +80,7 @@ type BudgetContextValue = {
   replaceExpenses: (expenses: RecurringExpense[]) => void
   replaceCategories: (categories: ExpenseCategoryGroup[]) => void
   replaceAccounts: (accounts: BankAccount[]) => void
+  replaceAccountTypes: (accountTypes: AccountType[]) => void
   addDebt: (input: Omit<Debt, 'id'>) => void
   removeDebt: (id: string) => void
   replaceDebts: (debts: Debt[]) => void
@@ -145,6 +149,7 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
   const value = useMemo<BudgetContextValue>(
     () => ({
       accounts: currentState.accounts,
+      accountTypes: currentState.accountTypes ?? DEFAULT_ACCOUNT_TYPES,
       accountActivity: currentState.accountActivity ?? [],
       categories: currentState.categories,
       expenses: currentState.expenses,
@@ -265,6 +270,15 @@ export function BudgetProvider({ children }: { children: ReactNode }) {
         setState((current) => {
           if (!current) return null
           return withBudgetEdit({ ...current, accounts })
+        })
+      },
+      replaceAccountTypes(accountTypes) {
+        setState((current) => {
+          if (!current) return null
+          return withBudgetEdit({
+            ...current,
+            accountTypes: accountTypes.filter((type) => type.name.trim() !== ''),
+          })
         })
       },
       addAccountActivity(entries) {

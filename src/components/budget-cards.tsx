@@ -68,6 +68,7 @@ import {
   accountCashBalance,
   accountDepositNeed,
   accountKindLabel,
+  DEFAULT_ACCOUNT_TYPES,
   billsAccount,
   billedAmountFromMonthly,
   chargeExpensesForDebt,
@@ -103,7 +104,6 @@ import {
   isDebtExpense,
   isLiveExpense,
   type AccountActivity,
-  type AccountKind,
   type Debt,
   type DebtType,
   type ExpenseFrequency,
@@ -2885,7 +2885,7 @@ type AccountDraft = {
   name: string
   lastFour: string
   cards: AccountCardDraft[]
-  kind: AccountKind
+  kind: string
 }
 
 function cardsFromAccount(account: {
@@ -2918,15 +2918,12 @@ function cardHasContent(card: AccountCardDraft) {
   return card.slot !== '' || card.lastFour !== '' || card.cvc !== ''
 }
 
-const ACCOUNT_KIND_ORDER: Record<AccountKind, number> = {
-  checking: 0,
-  debit: 1,
-  credit: 2,
-}
-
-function sortAccountsByKind(drafts: AccountDraft[]) {
+function sortAccountsByKind(drafts: AccountDraft[], types: { id: string }[]) {
+  const order = new Map(types.map((type, index) => [type.id, index]))
   return [...drafts].sort(
-    (left, right) => ACCOUNT_KIND_ORDER[left.kind] - ACCOUNT_KIND_ORDER[right.kind],
+    (left, right) =>
+      (order.get(left.kind) ?? Number.MAX_SAFE_INTEGER) -
+      (order.get(right.kind) ?? Number.MAX_SAFE_INTEGER),
   )
 }
 
@@ -2942,6 +2939,117 @@ function accountSnapshot(drafts: AccountDraft[]) {
   )
 }
 
+function AccountTypesDialog({
+  open,
+  accounts,
+  drafts,
+  types,
+  onOpenChange,
+  onSave,
+}: {
+  open: boolean
+  accounts: { kind: string }[]
+  drafts: { kind: string }[]
+  types: { id: string; name: string }[]
+  onOpenChange: (open: boolean) => void
+  onSave: (types: { id: string; name: string }[]) => void
+}) {
+  const [rows, setRows] = useState<{ id: string; name: string }[]>([])
+  const [focusId, setFocusId] = useState<string | null>(null)
+
+  useLayoutEffect(() => {
+    if (!open) return
+    setRows(types.map((type) => ({ id: type.id, name: type.name })))
+    setFocusId(null)
+  }, [open])
+
+  const used = new Set([
+    ...accounts.map((account) => account.kind),
+    ...drafts.map((draft) => draft.kind),
+  ])
+
+  function addRow() {
+    const id = crypto.randomUUID()
+    setFocusId(id)
+    setRows((current) => [...current, { id, name: '' }])
+  }
+
+  const canSave = rows.length > 0 && rows.every((row) => row.name.trim() !== '')
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>Account types</DialogTitle>
+          <DialogDescription>
+            Add a type or remove one that no account is using.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid max-h-[min(50vh,24rem)] gap-2 overflow-y-auto">
+          {rows.map((row) => {
+            const inUse = used.has(row.id)
+            return (
+              <div key={row.id} className="flex items-center gap-2">
+                <Input
+                  className={cn('h-8', EDIT_GHOST_FIELD)}
+                  value={row.name}
+                  autoFocus={focusId === row.id}
+                  aria-label="Account type"
+                  placeholder="Type"
+                  onChange={(event) =>
+                    setRows((current) =>
+                      current.map((item) =>
+                        item.id === row.id ? { ...item, name: event.target.value } : item,
+                      ),
+                    )
+                  }
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground hover:bg-transparent"
+                  disabled={inUse || rows.length === 1}
+                  title={
+                    inUse
+                      ? 'Move accounts off this type before deleting it'
+                      : 'Remove type'
+                  }
+                  aria-label="Remove type"
+                  onClick={() =>
+                    setRows((current) => current.filter((item) => item.id !== row.id))
+                  }
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </div>
+            )
+          })}
+        </div>
+        <Button type="button" variant="outline" className="w-fit" onClick={addRow}>
+          <Plus className="size-4" />
+          Add type
+        </Button>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={!canSave}
+            onClick={() => {
+              onSave(rows.map((row) => ({ id: row.id, name: row.name.trim() })))
+              onOpenChange(false)
+            }}
+          >
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 function EditAccountsDialog({
   open,
   onOpenChange,
@@ -2949,12 +3057,14 @@ function EditAccountsDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const { accounts, debts, replaceAccounts, replaceDebts } = useBudget()
+  const { accounts, accountTypes, debts, replaceAccounts, replaceDebts, replaceAccountTypes } =
+    useBudget()
   const [drafts, setDrafts] = useState<AccountDraft[]>([])
   const [baseline, setBaseline] = useState('')
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [removeId, setRemoveId] = useState<string | null>(null)
   const [focusId, setFocusId] = useState<string | null>(null)
+  const [typesOpen, setTypesOpen] = useState(false)
 
   useLayoutEffect(() => {
     if (!open) return
@@ -2982,7 +3092,7 @@ function EditAccountsDialog({
           kind: 'credit' as const,
         })),
     ]
-    const sorted = sortAccountsByKind(next)
+    const sorted = sortAccountsByKind(next, accountTypes)
     setDrafts(sorted)
     setBaseline(accountSnapshot(sorted))
     setConfirmOpen(false)
@@ -3045,11 +3155,12 @@ function EditAccountsDialog({
   function closeClean() {
     setConfirmOpen(false)
     setRemoveId(null)
+    setTypesOpen(false)
     onOpenChange(false)
   }
 
   function requestClose() {
-    if (confirmOpen || removeId) return
+    if (confirmOpen || removeId || typesOpen) return
     if (dirty) {
       setConfirmOpen(true)
       return
@@ -3137,7 +3248,7 @@ function EditAccountsDialog({
         name: '',
         lastFour: '',
         cards: [],
-        kind: 'checking',
+        kind: accountTypes[0]?.id ?? 'checking',
       },
     ])
   }
@@ -3153,9 +3264,10 @@ function EditAccountsDialog({
         <DialogContent
           className="w-max max-w-[calc(100%-2rem)] gap-0 pt-4 pr-4 pb-4 pl-3.5 sm:max-w-none"
           showCloseButton={false}
-          {...editDialogDismiss(confirmOpen || removeId != null, requestClose)}
+          {...editDialogDismiss(confirmOpen || removeId != null || typesOpen, requestClose)}
           onEscapeKeyDown={(event) => {
             event.preventDefault()
+            if (typesOpen) return
             if (removeId) {
               setRemoveId(null)
               return
@@ -3215,9 +3327,13 @@ function EditAccountsDialog({
                 />
                 <Select
                   value={draft.kind}
-                  onValueChange={(kind) =>
-                    updateDraft(draft.id, { kind: kind as AccountKind })
-                  }
+                  onValueChange={(kind) => {
+                    if (kind === '__edit__') {
+                      setTypesOpen(true)
+                      return
+                    }
+                    updateDraft(draft.id, { kind })
+                  }}
                 >
                   <SelectTrigger
                     className={cn('h-8 w-full', EDIT_GHOST_FIELD)}
@@ -3227,9 +3343,23 @@ function EditAccountsDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="checking">{accountKindLabel('checking')}</SelectItem>
-                    <SelectItem value="debit">{accountKindLabel('debit')}</SelectItem>
-                    <SelectItem value="credit">{accountKindLabel('credit')}</SelectItem>
+                    {(accountTypes.length > 0 ? accountTypes : DEFAULT_ACCOUNT_TYPES).map(
+                      (type) => (
+                        <SelectItem key={type.id} value={type.id}>
+                          {type.name}
+                        </SelectItem>
+                      ),
+                    )}
+                    {!accountTypes.some((type) => type.id === draft.kind) ? (
+                      <SelectItem value={draft.kind}>
+                        {accountKindLabel(draft.kind, accountTypes)}
+                      </SelectItem>
+                    ) : null}
+                    <SelectSeparator />
+                    <SelectItem value="__edit__">
+                      <Pencil className="size-3.5" />
+                      Edit
+                    </SelectItem>
                   </SelectContent>
                 </Select>
                 <Input
@@ -3372,6 +3502,15 @@ function EditAccountsDialog({
         </DialogContent>
       </Dialog>
 
+      <AccountTypesDialog
+        open={typesOpen}
+        accounts={accounts}
+        drafts={drafts}
+        types={accountTypes.length > 0 ? accountTypes : DEFAULT_ACCOUNT_TYPES}
+        onOpenChange={setTypesOpen}
+        onSave={replaceAccountTypes}
+      />
+
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent className="p-6 sm:max-w-sm" showCloseButton={false}>
           <DialogHeader>
@@ -3441,18 +3580,12 @@ function EditAccountsDialog({
 }
 
 const ACCOUNT_BALANCE_GRID =
-  'grid w-full grid-cols-[1.25rem_repeat(6,minmax(0,1fr))] items-start gap-x-3'
-
-const ACCOUNT_SECTIONS: { kind: AccountKind; label: string }[] = [
-  { kind: 'checking', label: 'Checking' },
-  { kind: 'debit', label: 'Debit' },
-  { kind: 'credit', label: 'Credit card' },
-]
+  'grid w-full grid-cols-[1.25rem_repeat(5,minmax(0,1fr))] items-start gap-x-[40px]'
 
 type ListedAccount = {
   id: string
   name: string
-  kind: AccountKind
+  kind: string
   lastFour: string
   physicalLastFour: string
   physicalCvc: string
@@ -3471,7 +3604,7 @@ function listedAccounts(
   accounts: {
     id: string
     name: string
-    kind: AccountKind
+    kind: string
     lastFour: string
     physicalLastFour?: string
     physicalCvc?: string
@@ -3525,18 +3658,30 @@ function activityForAccount(activity: AccountActivity[], accountId: string) {
 }
 
 function AccountBalancesCard() {
-  const { accounts, debts, accountActivity, replaceAccounts } = useBudget()
+  const { accounts, accountTypes, debts, accountActivity, replaceAccounts } = useBudget()
   const [editOpen, setEditOpen] = useState(false)
   const [movement, setMovement] = useState<'deposit' | 'withdraw' | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [drawerId, setDrawerId] = useState<string | null>(null)
   const rows = useMemo(
     () => listedAccounts(accounts, debts),
     [accounts, debts],
   )
-  const sections = ACCOUNT_SECTIONS.map((section) => ({
-    ...section,
-    rows: rows.filter((row) => row.kind === section.kind),
-  })).filter((section) => section.rows.length > 0)
+  const types = accountTypes.length > 0 ? accountTypes : DEFAULT_ACCOUNT_TYPES
+  const knownTypes = new Set(types.map((type) => type.id))
+  const sections = [
+    ...types.map((type) => ({
+      kind: type.id,
+      label: type.name,
+      rows: rows.filter((row) => row.kind === type.id),
+    })),
+    ...(() => {
+      const extra = rows.filter((row) => !knownTypes.has(row.kind))
+      return extra.length > 0
+        ? [{ kind: 'other', label: 'Other', rows: extra }]
+        : []
+    })(),
+  ].filter((section) => section.rows.length > 0)
 
   function setTracked(row: ListedAccount, track: boolean) {
     const existing = accounts.find((account) => account.id === row.id)
@@ -3603,14 +3748,19 @@ function AccountBalancesCard() {
           ) : (
             <>
               <div
+                className="text-muted-foreground grid grid-cols-[minmax(0,1fr)_auto] gap-x-[40px] text-xs font-medium lg:hidden"
+              >
+                <span>Name</span>
+                <span className="text-right">Balance</span>
+              </div>
+              <div
                 className={cn(
                   ACCOUNT_BALANCE_GRID,
-                  'text-muted-foreground text-xs font-medium',
+                  'text-muted-foreground hidden text-xs font-medium lg:grid',
                 )}
               >
                 <span />
                 <span className="min-w-0">Name</span>
-                <span className="min-w-0">Type</span>
                 <span className="min-w-0">Account</span>
                 <span className="min-w-0">Card</span>
                 <span className="min-w-0">CVC</span>
@@ -3635,10 +3785,22 @@ function AccountBalancesCard() {
                     ].filter((line) => line != null)
                     return (
                       <div key={row.id}>
+                        <button
+                          type="button"
+                          onClick={() => setDrawerId(row.id)}
+                          className="hover-fill grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] gap-x-[40px] rounded-lg py-2 text-left lg:hidden"
+                        >
+                          <span className="min-w-0 truncate">{row.name}</span>
+                          <span className="text-right tabular-nums">
+                            {row.trackBalance
+                              ? formatUsd(accountCashBalance(accountActivity, row.id))
+                              : null}
+                          </span>
+                        </button>
                         <div
                           className={cn(
                             ACCOUNT_BALANCE_GRID,
-                            'hover-fill rounded-lg py-2',
+                            'hover-fill hidden rounded-lg py-2 lg:grid',
                             selected && 'hover-fill-active',
                           )}
                         >
@@ -3656,12 +3818,9 @@ function AccountBalancesCard() {
                                 current === row.id ? null : row.id,
                               )
                             }
-                            className="col-span-6 grid cursor-pointer grid-cols-subgrid items-start gap-x-3 text-left"
+                            className="col-span-5 grid cursor-pointer grid-cols-subgrid items-start text-left"
                           >
                           <span className="min-w-0 truncate">{row.name}</span>
-                          <span className="text-muted-foreground min-w-0 truncate">
-                            {accountKindLabel(row.kind)}
-                          </span>
                           <span className="text-muted-foreground min-w-0 truncate tabular-nums">
                             {row.lastFour}
                           </span>
@@ -3699,7 +3858,7 @@ function AccountBalancesCard() {
                           </button>
                         </div>
                         {selected ? (
-                          <div className="grid gap-1 py-1 pl-2">
+                          <div className="hidden gap-1 py-1 pl-2 lg:grid">
                             {history.length === 0 ? (
                               <p className="text-muted-foreground text-sm">
                                 No deposits or withdrawals yet.
@@ -3743,6 +3902,15 @@ function AccountBalancesCard() {
         </CardContent>
       </Card>
       <EditAccountsDialog open={editOpen} onOpenChange={setEditOpen} />
+      <AccountBalanceDrawer
+        row={rows.find((row) => row.id === drawerId) ?? null}
+        types={types}
+        activity={accountActivity}
+        onOpenChange={(open) => {
+          if (!open) setDrawerId(null)
+        }}
+        onTrack={setTracked}
+      />
       <AccountMovementDialog
         kind={movement}
         accounts={rows.filter((row) => row.trackBalance)}
@@ -3759,6 +3927,106 @@ function AccountBalancesCard() {
   )
 }
 
+function AccountBalanceDrawer({
+  row,
+  types,
+  activity,
+  onOpenChange,
+  onTrack,
+}: {
+  row: ListedAccount | null
+  types: { id: string; name: string }[]
+  activity: AccountActivity[]
+  onOpenChange: (open: boolean) => void
+  onTrack: (row: ListedAccount, track: boolean) => void
+}) {
+  const history = row ? activityForAccount(activity, row.id) : []
+  const cardLines = [
+    row && (row.physicalLastFour || row.physicalCvc)
+      ? { label: 'Physical', lastFour: row.physicalLastFour, cvc: row.physicalCvc }
+      : null,
+    row && (row.virtualLastFour || row.virtualCvc)
+      ? { label: 'Virtual', lastFour: row.virtualLastFour, cvc: row.virtualCvc }
+      : null,
+  ].filter((line) => line != null)
+
+  return (
+    <Drawer open={row != null} onOpenChange={onOpenChange}>
+      <DrawerContent>
+        <DrawerHeader>
+          <DrawerTitle>{row?.name}</DrawerTitle>
+        </DrawerHeader>
+        {row ? (
+          <div className="grid gap-5 overflow-y-auto px-4 pb-6">
+            <label className="flex items-center justify-between gap-3">
+              <span>Track balance</span>
+              <input
+                type="checkbox"
+                className="size-4"
+                checked={row.trackBalance}
+                aria-label={`Track balance for ${row.name}`}
+                onChange={(event) => onTrack(row, event.target.checked)}
+              />
+            </label>
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-[40px] gap-y-3">
+              <span className="text-muted-foreground">Type</span>
+              <span>{accountKindLabel(row.kind, types)}</span>
+              <span className="text-muted-foreground">Account</span>
+              <span className="tabular-nums">{row.lastFour}</span>
+              {cardLines.map((line) => (
+                <span key={line.label} className="contents">
+                  <span className="text-muted-foreground">{line.label}</span>
+                  <span className="tabular-nums">{line.lastFour}</span>
+                  <span className="text-muted-foreground">CVC</span>
+                  <span className="tabular-nums">{line.cvc}</span>
+                </span>
+              ))}
+              {row.trackBalance ? (
+                <>
+                  <span className="text-muted-foreground">Balance</span>
+                  <span className="tabular-nums">
+                    {formatUsd(accountCashBalance(activity, row.id))}
+                  </span>
+                </>
+              ) : null}
+            </div>
+            <div className="grid gap-2">
+              <h3 className="text-sm font-medium">Activity</h3>
+              {history.length === 0 ? (
+                <p className="text-muted-foreground text-sm">
+                  No deposits or withdrawals yet.
+                </p>
+              ) : (
+                history.map((item) => (
+                  <div
+                    key={item.id}
+                    className="grid grid-cols-[6.5rem_minmax(0,1fr)_6rem] items-baseline gap-3 text-sm"
+                  >
+                    <span className="text-muted-foreground">
+                      {formatShortDate(item.date)}
+                    </span>
+                    <span className="truncate">
+                      {item.note || (item.kind === 'deposit' ? 'Deposit' : 'Withdraw')}
+                    </span>
+                    <span
+                      className={cn(
+                        'text-right tabular-nums',
+                        item.kind === 'withdraw' && 'text-muted-foreground',
+                      )}
+                    >
+                      {formatUsd(item.kind === 'withdraw' ? -item.amount : item.amount)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        ) : null}
+      </DrawerContent>
+    </Drawer>
+  )
+}
+
 function AccountMovementDialog({
   kind,
   accounts,
@@ -3770,7 +4038,7 @@ function AccountMovementDialog({
   initialAccountId: string
   onOpenChange: (open: boolean) => void
 }) {
-  const { addAccountActivity } = useBudget()
+  const { accountTypes, addAccountActivity } = useBudget()
   const [accountId, setAccountId] = useState(initialAccountId)
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState(todayIso)
@@ -3822,12 +4090,12 @@ function AccountMovementDialog({
                 <SelectValue placeholder="Select an account" />
               </SelectTrigger>
               <SelectContent>
-                {ACCOUNT_SECTIONS.map((section) => {
-                  const options = accounts.filter((account) => account.kind === section.kind)
+                {(accountTypes.length > 0 ? accountTypes : DEFAULT_ACCOUNT_TYPES).map((section) => {
+                  const options = accounts.filter((account) => account.kind === section.id)
                   if (options.length === 0) return null
                   return (
-                    <SelectGroup key={section.kind}>
-                      <SelectLabel>{section.label}</SelectLabel>
+                    <SelectGroup key={section.id}>
+                      <SelectLabel>{section.name}</SelectLabel>
                       {options.map((account) => (
                         <SelectItem key={account.id} value={account.id}>
                           {account.name}

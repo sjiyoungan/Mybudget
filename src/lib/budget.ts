@@ -6,10 +6,22 @@ export type AccountRole = 'bills' | 'overflow' | 'other'
 
 export type AccountKind = 'checking' | 'debit' | 'credit'
 
+export type AccountType = {
+  id: string
+  name: string
+}
+
+export const DEFAULT_ACCOUNT_TYPES: AccountType[] = [
+  { id: 'checking', name: 'Checking' },
+  { id: 'debit', name: 'Debit' },
+  { id: 'credit', name: 'Credit card' },
+]
+
 export type BankAccount = {
   id: string
   name: string
-  kind: AccountKind
+  /** Built-in type id, or a custom type id from `accountTypes`. */
+  kind: string
   /** Last four of the bank account number. */
   lastFour: string
   /** The account has a physical card, even before its number is filled in. */
@@ -107,6 +119,8 @@ export type Debt = {
 
 export type BudgetState = {
   accounts: BankAccount[]
+  /** Labels that group accounts. Missing data falls back to Checking, Debit, and Credit card. */
+  accountTypes: AccountType[]
   categories: ExpenseCategoryGroup[]
   expenses: RecurringExpense[]
   debts: Debt[]
@@ -234,7 +248,7 @@ function mergeSheetAccounts(accounts: BankAccount[]): BankAccount[] {
     return {
       ...account,
       name: sheet.name,
-      kind: isAccountKind(account.kind) ? account.kind : 'checking',
+      kind: normalizeAccountKind(account.kind),
       lastFour: sheet.lastFour,
       purpose: account.purpose?.trim() || sheet.purpose || '',
     }
@@ -276,6 +290,7 @@ export const defaultAccounts: BankAccount[] = sheetBankAccounts.map(
 
 export const emptyBudget: BudgetState = {
   accounts: defaultAccounts,
+  accountTypes: DEFAULT_ACCOUNT_TYPES,
   categories: defaultExpenseCategories,
   expenses: [],
   debts: [],
@@ -407,16 +422,36 @@ export function isAccountKind(value: unknown): value is AccountKind {
   return value === 'checking' || value === 'debit' || value === 'credit'
 }
 
-export function normalizeAccountKind(value: unknown): AccountKind {
-  if (isAccountKind(value)) return value
+export function normalizeAccountKind(value: unknown): string {
   if (typeof value !== 'string') return 'checking'
-  const n = value.trim().toLowerCase()
+  const raw = value.replace(/\s*·\s*\d{4}\s*$/, '').trim()
+  if (!raw || raw === '__edit__') return 'checking'
+  const n = raw.toLowerCase()
+  if (n === 'checking' || n === 'debit' || n === 'credit') return n
+  if (n === 'credit card') return 'credit'
   if (n.includes('debit')) return 'debit'
   if (n.includes('credit')) return 'credit'
-  return 'checking'
+  if (n.includes('checking')) return 'checking'
+  return raw
 }
 
-export function isDepositAccount(kind: AccountKind) {
+export function normalizeAccountTypes(value: unknown): AccountType[] {
+  if (!Array.isArray(value)) return DEFAULT_ACCOUNT_TYPES
+  const types: AccountType[] = []
+  const seen = new Set<string>()
+  for (const item of value) {
+    if (item == null || typeof item !== 'object') continue
+    const record = item as Partial<AccountType>
+    const id = typeof record.id === 'string' ? record.id.trim() : ''
+    const name = typeof record.name === 'string' ? record.name.trim() : ''
+    if (!id || !name || id === '__edit__' || seen.has(id)) continue
+    seen.add(id)
+    types.push({ id, name })
+  }
+  return types.length > 0 ? types : DEFAULT_ACCOUNT_TYPES
+}
+
+export function isDepositAccount(kind: string) {
   return kind === 'checking' || kind === 'debit'
 }
 
@@ -643,10 +678,13 @@ export function estimatedCardMinimum(balance: number, apr: number) {
   return Math.min(ceilCents(Math.max(25, percent + interest)), ceilCents(balance))
 }
 
-export function accountKindLabel(kind: AccountKind) {
+export function accountKindLabel(kind: string, types?: AccountType[]) {
+  const match = types?.find((type) => type.id === kind)
+  if (match) return match.name
   if (kind === 'credit') return 'Credit card'
   if (kind === 'debit') return 'Debit'
-  return 'Checking'
+  if (kind === 'checking') return 'Checking'
+  return kind
 }
 
 export function roundCents(value: number) {
@@ -882,6 +920,7 @@ export function parseBudgetState(value: unknown): BudgetState | null {
         .map(normalizeAccount)
         .filter((item): item is BankAccount => item != null),
     ),
+    accountTypes: normalizeAccountTypes(parsed.accountTypes),
     expenses,
     debts: restoreLostSeededDebts(
       parsed.debts
