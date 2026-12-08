@@ -3287,7 +3287,7 @@ function EditAccountsDialog({
 }
 
 const ACCOUNT_BALANCE_GRID =
-  'sm:grid sm:w-full sm:grid-cols-[minmax(0,1.5fr)_5.5rem_3.5rem_2.75rem_5.75rem] sm:items-baseline sm:gap-x-3'
+  'grid w-full grid-cols-5 items-baseline gap-x-3'
 
 const ACCOUNT_SECTIONS: { kind: AccountKind; label: string }[] = [
   { kind: 'checking', label: 'Checking' },
@@ -3400,14 +3400,14 @@ function AccountBalancesCard() {
               <div
                 className={cn(
                   ACCOUNT_BALANCE_GRID,
-                  'text-muted-foreground hidden text-xs font-medium sm:grid',
+                  'text-muted-foreground text-xs font-medium',
                 )}
               >
-                <span>Name</span>
-                <span>Type</span>
-                <span>Last four</span>
-                <span>CVC</span>
-                <span className="text-right">Balance</span>
+                <span className="min-w-0">Name</span>
+                <span className="min-w-0">Type</span>
+                <span className="min-w-0">Last four</span>
+                <span className="min-w-0">CVC</span>
+                <span className="min-w-0 text-right">Balance</span>
               </div>
               <div className="grid gap-8">
               {sections.map((section) => (
@@ -3429,33 +3429,19 @@ function AccountBalancesCard() {
                           }
                           className={cn(
                             ACCOUNT_BALANCE_GRID,
-                            'hover-fill flex cursor-pointer flex-col gap-0.5 rounded-lg py-2 text-left',
+                            'hover-fill cursor-pointer rounded-lg py-2 text-left',
                             selected && 'hover-fill-active',
                           )}
                         >
-                          <span className="flex items-baseline justify-between gap-3 sm:contents">
-                            <span className="min-w-0 truncate">{row.name}</span>
-                            <span className="shrink-0 tabular-nums sm:hidden">
-                              {formatUsd(accountCashBalance(accountActivity, row.id))}
-                            </span>
-                          </span>
-                          <span className="text-muted-foreground text-sm sm:hidden">
-                            {[
-                              accountKindLabel(row.kind),
-                              row.lastFour,
-                              row.cvc,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </span>
-                          <span className="text-muted-foreground hidden sm:block">
+                          <span className="min-w-0 truncate">{row.name}</span>
+                          <span className="text-muted-foreground min-w-0 truncate">
                             {accountKindLabel(row.kind)}
                           </span>
-                          <span className="text-muted-foreground hidden tabular-nums sm:block">
+                          <span className="text-muted-foreground min-w-0 truncate tabular-nums">
                             {row.lastFour}
                           </span>
-                          <span className="hidden tabular-nums sm:block">{row.cvc}</span>
-                          <span className="hidden text-right tabular-nums sm:block">
+                          <span className="min-w-0 truncate tabular-nums">{row.cvc}</span>
+                          <span className="min-w-0 text-right tabular-nums">
                             {formatUsd(accountCashBalance(accountActivity, row.id))}
                           </span>
                         </button>
