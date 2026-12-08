@@ -2689,7 +2689,7 @@ const purposeColClass = 'min-w-0 truncate'
 const ACCOUNT_ROW_GRID =
   'grid w-full min-w-0 grid-cols-[minmax(0,1.4fr)_4.5rem_minmax(0,1fr)_4.5rem] items-baseline gap-x-8'
 const ACCOUNT_EDIT_GRID =
-  'grid grid-cols-[3.5rem_minmax(8rem,14rem)_8.5rem_5.5rem_minmax(7rem,11rem)_minmax(18rem,auto)_28px] items-start gap-2'
+  'grid grid-cols-[3.5rem_minmax(8rem,14rem)_8.5rem_9.5rem_minmax(7rem,11rem)_minmax(18rem,auto)_28px] items-start gap-2'
 
 export function CardGearButton({
   label,
@@ -3586,7 +3586,7 @@ function EditAccountsDialog({
               <span>Track</span>
               <span className={DEBT_LABEL_LEFT}>Name</span>
               <span>Type</span>
-              <span>Account</span>
+              <span className="whitespace-nowrap">Account last four</span>
               <span>For</span>
               <span>Card</span>
               <span />
