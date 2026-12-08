@@ -3924,7 +3924,7 @@ function AccountBalancesCard() {
                 <span className="min-w-0">For</span>
                 <span className="min-w-0">Card</span>
                 <span className="min-w-0">CVC</span>
-                <span className="min-w-0 text-right">Balance</span>
+                <span className="min-w-0">Balance</span>
               </div>
               <div className="grid gap-8">
               {sections.map((section) => (
@@ -3937,10 +3937,10 @@ function AccountBalancesCard() {
                     const history = activityForAccount(accountActivity, row.id)
                     const cardLines = [
                       row.physicalLastFour || row.physicalCvc
-                        ? { label: 'Physical', lastFour: row.physicalLastFour, cvc: row.physicalCvc }
+                        ? { label: 'P', lastFour: row.physicalLastFour, cvc: row.physicalCvc }
                         : null,
                       row.virtualLastFour || row.virtualCvc
-                        ? { label: 'Virtual', lastFour: row.virtualLastFour, cvc: row.virtualCvc }
+                        ? { label: 'V', lastFour: row.virtualLastFour, cvc: row.virtualCvc }
                         : null,
                     ].filter((line) => line != null)
                     return (
@@ -3985,7 +3985,12 @@ function AccountBalancesCard() {
                                     key={line.label}
                                     className="flex items-baseline justify-between gap-2 leading-5"
                                   >
-                                    <span className="text-muted-foreground">{line.label}</span>
+                                    <span
+                                      className="text-muted-foreground"
+                                      aria-label={line.label === 'P' ? 'Physical' : 'Virtual'}
+                                    >
+                                      {line.label}
+                                    </span>
                                     <span className="tabular-nums">{line.lastFour}</span>
                                   </span>
                                 ))}
@@ -4003,7 +4008,7 @@ function AccountBalancesCard() {
                               </span>
                             ) : null}
                           </span>
-                          <span className="min-w-0 text-right tabular-nums">
+                          <span className="min-w-0 tabular-nums">
                             {row.trackBalance
                               ? formatUsd(accountCashBalance(accountActivity, row.id))
                               : null}
