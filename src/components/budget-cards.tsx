@@ -3186,30 +3186,20 @@ function AccountCardsField({
         )
       })}
       {missing ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size={hasPhysical || hasVirtual ? 'xs' : 'icon-sm'}
-          className="text-muted-foreground hover:bg-transparent"
-          aria-label={
-            !hasPhysical && !hasVirtual
-              ? 'Add card'
-              : missing === 'physical'
-                ? 'Add physical'
-                : 'Add virtual'
-          }
-          title={!hasPhysical && !hasVirtual ? 'Add card' : undefined}
-          onClick={() =>
-            onChange([...cards, { slot: missing, lastFour: '', cvc: '' }])
-          }
-        >
-          <Plus className={hasPhysical || hasVirtual ? 'size-3' : 'size-3.5'} />
-          {hasPhysical || hasVirtual
-            ? missing === 'physical'
-              ? 'Add physical'
-              : 'Add virtual'
-            : null}
-        </Button>
+        <div className="grid grid-cols-[5rem_4.5rem_3.5rem_28px] items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="text-muted-foreground h-8 w-fit justify-start px-0 hover:bg-transparent"
+            aria-label="Add card"
+            onClick={() =>
+              onChange([...cards, { slot: missing, lastFour: '', cvc: '' }])
+            }
+          >
+            <Plus className="size-3.5" />
+          </Button>
+        </div>
       ) : null}
     </div>
   )
