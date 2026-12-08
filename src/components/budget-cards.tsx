@@ -3385,40 +3385,15 @@ function EditAccountsDialog({
                 />
                 <div className="grid justify-items-start gap-1">
                   {draft.cards.map((card, index) => {
-                    const taken = new Set(
-                      draft.cards
-                        .filter((other, otherIndex) => otherIndex !== index && other.slot)
-                        .map((other) => other.slot),
-                    )
+                    if (card.slot !== 'physical' && card.slot !== 'virtual') return null
                     return (
                       <div
-                        key={`${draft.id}-${index}`}
-                        className="grid grid-cols-[8.5rem_4.5rem_3.5rem_28px] items-center gap-1"
+                        key={`${draft.id}-${card.slot}`}
+                        className="grid grid-cols-[5rem_4.5rem_3.5rem_28px] items-center gap-1"
                       >
-                        <Select
-                          value={card.slot || undefined}
-                          onValueChange={(slot) =>
-                            updateCard(draft.id, index, {
-                              slot: slot as AccountCardSlot,
-                            })
-                          }
-                        >
-                          <SelectTrigger
-                            className={cn('h-8 w-full', EDIT_GHOST_FIELD)}
-                            chevron="hover"
-                            aria-label="Card type"
-                          >
-                            <SelectValue placeholder="Card" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="physical" disabled={taken.has('physical')}>
-                              Physical
-                            </SelectItem>
-                            <SelectItem value="virtual" disabled={taken.has('virtual')}>
-                              Virtual
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
+                        <span className="text-sm">
+                          {card.slot === 'physical' ? 'Physical' : 'Virtual'}
+                        </span>
                         <Input
                           className={cn('h-8 tabular-nums', EDIT_GHOST_FIELD)}
                           value={card.lastFour}
@@ -3463,22 +3438,50 @@ function EditAccountsDialog({
                       </div>
                     )
                   })}
-                  {draft.cards.length < 2 ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      className="text-muted-foreground hover:bg-transparent"
-                      onClick={() =>
-                        updateDraft(draft.id, {
-                          cards: [...draft.cards, { slot: '', lastFour: '', cvc: '' }],
-                        })
-                      }
-                    >
-                      <Plus className="size-3" />
-                      Add card
-                    </Button>
-                  ) : null}
+                  {(() => {
+                    const hasPhysical = draft.cards.some((card) => card.slot === 'physical')
+                    const hasVirtual = draft.cards.some((card) => card.slot === 'virtual')
+                    const missing = !hasPhysical
+                      ? 'physical'
+                      : !hasVirtual
+                        ? 'virtual'
+                        : null
+                    if (!missing) return null
+                    const addMissing = () =>
+                      updateDraft(draft.id, {
+                        cards: [
+                          ...draft.cards,
+                          { slot: missing, lastFour: '', cvc: '' },
+                        ],
+                      })
+                    if (!hasPhysical && !hasVirtual) {
+                      return (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="text-muted-foreground hover:bg-transparent"
+                          aria-label="Add card"
+                          title="Add card"
+                          onClick={addMissing}
+                        >
+                          <Plus className="size-3.5" />
+                        </Button>
+                      )
+                    }
+                    return (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        className="text-muted-foreground hover:bg-transparent"
+                        onClick={addMissing}
+                      >
+                        <Plus className="size-3" />
+                        {missing === 'physical' ? 'Add physical' : 'Add virtual'}
+                      </Button>
+                    )
+                  })()}
                 </div>
                 <Button
                   type="button"
