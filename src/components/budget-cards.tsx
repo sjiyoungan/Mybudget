@@ -2684,10 +2684,10 @@ function AccountLabel({
 }
 
 const amountColClass = 'w-16 shrink-0 text-right tabular-nums'
-const lastFourColClass = 'tabular-nums'
+const lastFourColClass = 'text-left tabular-nums'
 const purposeColClass = 'min-w-0 truncate'
 const ACCOUNT_ROW_GRID =
-  'grid w-full min-w-0 grid-cols-[minmax(9rem,max-content)_minmax(0,1fr)_4.5rem] items-baseline gap-x-8'
+  'grid w-full min-w-0 grid-cols-[minmax(0,1.4fr)_4.5rem_minmax(0,1fr)_4.5rem] items-baseline gap-x-8'
 const ACCOUNT_EDIT_GRID =
   'grid grid-cols-[3.5rem_minmax(8rem,14rem)_8.5rem_5.5rem_minmax(18rem,auto)_28px] items-start gap-2'
 
@@ -2805,10 +2805,8 @@ function AccountsCard() {
                   'text-muted-foreground text-xs font-medium',
                 )}
               >
-                <span className="flex items-baseline gap-x-2">
-                  <span>Account name</span>
-                  <span>Last four</span>
-                </span>
+                <span className="min-w-0">Account name</span>
+                <span>Last four</span>
                 <span>For</span>
                 <span className="text-right">Bi-weekly</span>
               </div>
@@ -2836,16 +2834,11 @@ function AccountsCard() {
                       selected && 'hover-fill-active',
                     )}
                   >
-                    <span className="flex items-baseline gap-x-2">
-                      <span className="truncate">{account.name}</span>
-                      <span
-                        className={cn(
-                          lastFourColClass,
-                          'text-muted-foreground',
-                        )}
-                      >
-                        {account.lastFour || ''}
-                      </span>
+                    <span className="min-w-0 truncate">{account.name}</span>
+                    <span
+                      className={cn(lastFourColClass, 'text-muted-foreground')}
+                    >
+                      {account.lastFour || ''}
                     </span>
                     <span
                       className={cn(purposeColClass, 'text-muted-foreground')}
