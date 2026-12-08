@@ -10,7 +10,12 @@ export type BankAccount = {
   id: string
   name: string
   kind: AccountKind
+  /** Last four of the bank account number. */
   lastFour: string
+  /** Last four of the physical card, when this account has one. */
+  physicalLastFour?: string
+  /** Last four of the virtual card, when this account has one. */
+  virtualLastFour?: string
   role: AccountRole
   /** What this account is for, like holidays or groceries. */
   purpose: string
@@ -691,6 +696,10 @@ function normalizeAccount(value: unknown): BankAccount | null {
   const purpose = typeof item.purpose === 'string' ? item.purpose.trim() : ''
   const cvc =
     kind === 'debit' && typeof item.cvc === 'string' ? cvcDigits(item.cvc) : ''
+  const physicalLastFour =
+    typeof item.physicalLastFour === 'string' ? lastFourDigits(item.physicalLastFour) : ''
+  const virtualLastFour =
+    typeof item.virtualLastFour === 'string' ? lastFourDigits(item.virtualLastFour) : ''
   return {
     id: item.id,
     name: item.name,
@@ -701,6 +710,8 @@ function normalizeAccount(value: unknown): BankAccount | null {
     balance: typeof item.balance === 'number' ? item.balance : 0,
     ...(item.inDeposits === false ? { inDeposits: false } : {}),
     ...(cvc ? { cvc } : {}),
+    ...(physicalLastFour ? { physicalLastFour } : {}),
+    ...(virtualLastFour ? { virtualLastFour } : {}),
   }
 }
 
