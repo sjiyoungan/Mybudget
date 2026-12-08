@@ -2923,6 +2923,15 @@ function sortAccountsByKind(drafts: AccountDraft[], types: { id: string }[]) {
   )
 }
 
+function byAccountName<T extends { name: string }>(rows: T[]) {
+  return [...rows].sort((left, right) =>
+    left.name.trim().localeCompare(right.name.trim(), undefined, {
+      sensitivity: 'base',
+      numeric: true,
+    }),
+  )
+}
+
 function accountSnapshot(drafts: AccountDraft[]) {
   return JSON.stringify(
     drafts.map((draft) => ({
@@ -3510,11 +3519,13 @@ function EditAccountsDialog({
     ...types.map((type) => ({
       id: type.id,
       label: type.name,
-      rows: drafts.filter((draft) => draft.kind === type.id),
+      rows: byAccountName(drafts.filter((draft) => draft.kind === type.id)),
     })),
     ...(() => {
       const extra = drafts.filter((draft) => !knownTypeIds.has(draft.kind))
-      return extra.length > 0 ? [{ id: 'other', label: 'Other', rows: extra }] : []
+      return extra.length > 0
+        ? [{ id: 'other', label: 'Other', rows: byAccountName(extra) }]
+        : []
     })(),
   ].filter((section) => section.rows.length > 0)
 
@@ -3857,12 +3868,12 @@ function AccountBalancesCard() {
     ...types.map((type) => ({
       kind: type.id,
       label: type.name,
-      rows: rows.filter((row) => row.kind === type.id),
+      rows: byAccountName(rows.filter((row) => row.kind === type.id)),
     })),
     ...(() => {
       const extra = rows.filter((row) => !knownTypes.has(row.kind))
       return extra.length > 0
-        ? [{ kind: 'other', label: 'Other', rows: extra }]
+        ? [{ kind: 'other', label: 'Other', rows: byAccountName(extra) }]
         : []
     })(),
   ].filter((section) => section.rows.length > 0)
