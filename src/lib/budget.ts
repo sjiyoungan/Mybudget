@@ -44,6 +44,8 @@ export type BankAccount = {
   inDeposits?: boolean
   /** Cash balance is tracked only after this account is checked on the Accounts card. */
   trackBalance?: boolean
+  /** Whole dollars to deposit from each paycheck. Unset amounts follow the bills on this account. */
+  depositBiweekly?: number
 }
 
 export type AccountActivityKind = 'deposit' | 'withdraw'
@@ -758,6 +760,10 @@ function normalizeAccount(value: unknown): BankAccount | null {
     item.physicalCard === true || physicalLastFour !== '' || physicalCvc !== ''
   const virtualCard =
     item.virtualCard === true || virtualLastFour !== '' || virtualCvc !== ''
+  const depositBiweekly =
+    typeof item.depositBiweekly === 'number' && Number.isFinite(item.depositBiweekly)
+      ? Math.max(0, ceilDollars(item.depositBiweekly))
+      : undefined
   return {
     id: item.id,
     name: item.name,
@@ -774,6 +780,7 @@ function normalizeAccount(value: unknown): BankAccount | null {
     ...(virtualCard ? { virtualCard: true } : {}),
     ...(virtualLastFour ? { virtualLastFour } : {}),
     ...(virtualCvc ? { virtualCvc } : {}),
+    ...(depositBiweekly != null ? { depositBiweekly } : {}),
   }
 }
 
@@ -1268,8 +1275,12 @@ export function paycheckDeposits({
   monthlyNet: number
 }): Omit<AccountActivity, 'id'>[] {
   return accounts.filter((account) => accountInDeposits(account) && account.trackBalance).flatMap((account) => {
-    const amount = depositCardBiweekly(
-      accountDepositNeed(expenses, debts, account, accounts, monthlyNet),
+    const amount = shownDepositBiweekly(
+      expenses,
+      debts,
+      account,
+      accounts,
+      monthlyNet,
     )
     if (amount === 0) return []
     return [
@@ -1284,6 +1295,22 @@ export function paycheckDeposits({
       },
     ]
   })
+}
+
+/** Bi-weekly amount on the Deposits card: a saved amount, or the bills on that account. */
+export function shownDepositBiweekly(
+  expenses: RecurringExpense[],
+  debts: Debt[],
+  account: Pick<BankAccount, 'id' | 'role' | 'depositBiweekly'>,
+  accounts: BankAccount[],
+  monthlyNet: number,
+) {
+  if (typeof account.depositBiweekly === 'number' && Number.isFinite(account.depositBiweekly)) {
+    return Math.max(0, ceilDollars(account.depositBiweekly))
+  }
+  return depositCardBiweekly(
+    accountDepositNeed(expenses, debts, account, accounts, monthlyNet),
+  )
 }
 
 export function accountDepositNeed(
