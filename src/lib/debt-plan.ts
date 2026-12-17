@@ -1896,6 +1896,23 @@ export function completeAffirmLoan(
   }
 }
 
+/** Balance still owed today, using the same payments the loan detail uses. */
+export function affirmLoanRemaining(loan: AffirmLoan, now = new Date()) {
+  return completeAffirmLoan(
+    {
+      id: loan.id,
+      name: loan.name,
+      loanId: loan.loanId,
+      startDate: loan.startDate,
+      startMonth: loan.startMonth,
+      startingBalance: loan.startingBalance,
+      monthly: loan.monthly,
+      needsSpending: loan.needsSpending,
+    },
+    now,
+  ).remaining
+}
+
 export function sortAffirmLoans(loans: AffirmLoan[]) {
   return [...loans].sort((left, right) => {
     if (left.monthly !== right.monthly) return left.monthly - right.monthly
@@ -1976,7 +1993,10 @@ export function affirmMonthTotal(loans: AffirmLoan[], ym: string) {
 
 export function affirmOpenRemaining(loans: AffirmLoan[], now: Date) {
   return roundCents(
-    affirmCurrentLoans(loans, now).reduce((sum, loan) => sum + loan.remaining, 0),
+    affirmCurrentLoans(loans, now).reduce(
+      (sum, loan) => sum + affirmLoanRemaining(loan, now),
+      0,
+    ),
   )
 }
 

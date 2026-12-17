@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input'
 import {
   affirmCurrentLoans,
   affirmLoanPayments,
+  affirmLoanRemaining,
   affirmMonthPaid,
   affirmVisibleMonths,
   completeAffirmLoan,
@@ -257,8 +258,9 @@ export function AffirmCard({
       sortedLoans.map((loan) => ({
         loan,
         payments: affirmLoanPayments(loan),
+        remaining: affirmLoanRemaining(loan, now),
       })),
-    [sortedLoans],
+    [sortedLoans, now],
   )
   const monthTotals = useMemo(() => {
     const totals: Record<string, number> = {}
@@ -273,7 +275,7 @@ export function AffirmCard({
     currentLoans.reduce((sum, loan) => sum + loan.monthly, 0),
   )
   const remaining = roundCents(
-    currentLoans.reduce((sum, loan) => sum + loan.remaining, 0),
+    schedules.reduce((sum, row) => sum + row.remaining, 0),
   )
 
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -553,7 +555,7 @@ export function AffirmCard({
                 </tr>
               </thead>
               <tbody>
-                {schedules.map(({ loan, payments }, rowIndex) => {
+                {schedules.map(({ loan, payments, remaining: owed }, rowIndex) => {
                   const lastRow = rowIndex === schedules.length - 1
                   const name = loan.name.trim() || 'Amazon'
                   function openLoan() {
@@ -569,7 +571,7 @@ export function AffirmCard({
                               ? loan.lastPayment
                                 ? formatYm(loan.lastPayment)
                                 : ''
-                              : formatUsd(loan.remaining)
+                              : formatUsd(owed)
                         return (
                           <FreezeCell
                             key={col.key}
@@ -595,7 +597,7 @@ export function AffirmCard({
                             !lastRow && 'border-border border-b',
                           )}
                         >
-                          {formatUsd(loan.remaining)}
+                          {formatUsd(owed)}
                         </td>
                       )}
                       {months.map((ym) => {
