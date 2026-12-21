@@ -922,10 +922,12 @@ export function parseBudgetState(value: unknown): BudgetState | null {
       ? parsed.updatedAt
       : undefined
   return {
-    accounts: fillMissingPurposes(
-      (parsed.accounts.length > 0 ? parsed.accounts : defaultAccounts)
-        .map(normalizeAccount)
-        .filter((item): item is BankAccount => item != null),
+    accounts: restoreCalculatorRoles(
+      fillMissingPurposes(
+        (parsed.accounts.length > 0 ? parsed.accounts : defaultAccounts)
+          .map(normalizeAccount)
+          .filter((item): item is BankAccount => item != null),
+      ),
     ),
     accountTypes: normalizeAccountTypes(parsed.accountTypes),
     expenses,
@@ -1360,12 +1362,88 @@ export function accountById(accounts: BankAccount[], id: string) {
   return accounts.find((account) => account.id === id)
 }
 
+function accountNameKey(name: string) {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '')
+}
+
+function billsAccountFallback(accounts: BankAccount[]) {
+  const depositAccounts = accounts.filter(
+    (account) => account.kind === 'checking' || account.kind === 'debit',
+  )
+  return (
+    depositAccounts.find((account) => account.id === 'bofa-checking') ??
+    depositAccounts.find((account) => {
+      const key = accountNameKey(account.name)
+      return (
+        key === 'boadebit' ||
+        key === 'bankofamericadebit' ||
+        key === 'boachecking' ||
+        key === 'bankofamericachecking'
+      )
+    }) ??
+    depositAccounts.find(
+      (account) => (account.purpose ?? '').trim().toLowerCase() === 'bills',
+    ) ??
+    null
+  )
+}
+
+function overflowAccountFallback(accounts: BankAccount[]) {
+  return (
+    accounts.find((account) => account.id === 'discover-checking') ??
+    accounts.find((account) => {
+      const key = accountNameKey(account.name)
+      return (
+        key === 'discdebit' ||
+        key === 'discoverdebit' ||
+        key === 'discchecking'
+      )
+    }) ??
+    null
+  )
+}
+
 export function billsAccount(accounts: BankAccount[]) {
-  return accounts.find((account) => account.role === 'bills') ?? null
+  return (
+    accounts.find((account) => account.role === 'bills') ??
+    billsAccountFallback(accounts)
+  )
 }
 
 export function overflowAccount(accounts: BankAccount[]) {
-  return accounts.find((account) => account.role === 'overflow') ?? null
+  const marked = accounts.find((account) => account.role === 'overflow')
+  if (marked) return marked
+  const fallback = overflowAccountFallback(accounts)
+  if (!fallback || fallback.role === 'bills') return null
+  const bills = billsAccount(accounts)
+  if (bills && bills.id === fallback.id) return null
+  return fallback
+}
+
+/** Keep the calculator sides attached to BoA Debit and Disc Debit if a role was dropped. */
+export function restoreCalculatorRoles(accounts: BankAccount[]): BankAccount[] {
+  const bills = billsAccount(accounts)
+  const overflow = overflowAccount(accounts)
+  if (
+    (!bills || bills.role === 'bills') &&
+    (!overflow || overflow.role === 'overflow')
+  ) {
+    return accounts
+  }
+  return accounts.map((account) => {
+    if (bills && account.id === bills.id && account.role !== 'bills') {
+      return { ...account, role: 'bills' as const }
+    }
+    if (
+      overflow &&
+      account.id === overflow.id &&
+      account.role !== 'overflow' &&
+      account.role !== 'bills'
+    ) {
+      return { ...account, role: 'overflow' as const }
+    }
+    return account
+  })
 }
 
 export function totalForCategory(

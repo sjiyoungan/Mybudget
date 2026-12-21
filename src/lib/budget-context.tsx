@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -14,6 +15,7 @@ import {
   isEndedExpense,
   isLiveExpense,
   loadBudget,
+  parseBudgetState,
   saveBudget,
   withBudgetEdit,
   type AccountActivity,
@@ -108,14 +110,37 @@ function withExclusiveRole(
 export function BudgetProvider({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth()
   const [state, setState] = useState<BudgetState | null>(null)
+  const applyingCloud = useRef(false)
 
   useEffect(() => {
     if (state) {
       saveBudget(state)
       rememberBudget(state)
+      if (applyingCloud.current) {
+        applyingCloud.current = false
+        return
+      }
       schedulePush()
     }
   }, [state])
+
+  useEffect(() => {
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key !== 'mybudget.budget.v1' || !event.newValue) return
+      try {
+        const budget = parseBudgetState(JSON.parse(event.newValue))
+        if (!budget) return
+        applyingCloud.current = true
+        setState(budget)
+      } catch {
+        // Invalid JSON, ignore
+      }
+    }
+    window.addEventListener('storage', handleStorageChange)
+    return () => {
+      window.removeEventListener('storage', handleStorageChange)
+    }
+  }, [])
 
   useEffect(() => {
     if (loading) return
