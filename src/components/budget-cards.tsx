@@ -2684,11 +2684,11 @@ function AccountLabel({
   )
 }
 
-const amountColClass = 'w-16 shrink-0 text-right tabular-nums'
+const amountColClass = 'w-20 shrink-0 text-right tabular-nums whitespace-nowrap'
 const lastFourColClass = 'text-left tabular-nums'
 const purposeColClass = 'min-w-0 truncate'
 const ACCOUNT_ROW_GRID =
-  'grid w-full min-w-0 grid-cols-[minmax(0,1.4fr)_4.5rem_minmax(0,1fr)_4.5rem] items-baseline gap-x-8'
+  'grid w-full min-w-0 grid-cols-[minmax(0,1.4fr)_4.5rem_minmax(0,1fr)_5.5rem] items-baseline gap-x-8'
 const ACCOUNT_EDIT_GRID =
   'grid grid-cols-[3.5rem_minmax(8rem,14rem)_8.5rem_9.5rem_minmax(7rem,11rem)_minmax(18rem,auto)_28px] items-start gap-2'
 
@@ -2777,16 +2777,11 @@ function DebtListRow({
 
 function AccountsCard() {
   const { accounts, expenses, debts } = useBudget()
-  const { paystubs } = usePaystubs()
   const [open, setOpen] = useState(false)
   const [drawerAccount, setDrawerAccount] = useState<string | null>(null)
   const listed = useMemo(
     () => accounts.filter((account) => accountInDeposits(account)),
     [accounts],
-  )
-  const monthlyNet = useMemo(
-    () => averageMonthlyNet(paystubs, new Date().getFullYear()),
-    [paystubs],
   )
 
   return (
@@ -2813,14 +2808,11 @@ function AccountsCard() {
               </div>
               {listed.map((account) => {
                 const selected = drawerAccount === account.id
-                const need = depositCardBiweekly(
-                  accountDepositNeed(
-                    expenses,
-                    debts,
-                    account,
-                    accounts,
-                    monthlyNet,
-                  ),
+                const need = accountDepositNeed(
+                  expenses,
+                  debts,
+                  account,
+                  accounts,
                 )
                 return (
                   <button
@@ -2848,8 +2840,8 @@ function AccountsCard() {
                     >
                       {account.purpose || ''}
                     </span>
-                    <span className={amountColClass}>
-                      {formatUsdWholeUp(need)}
+                    <span className={cn(amountColClass, 'w-auto whitespace-nowrap')}>
+                      {depositAmountLabel(need, account.role === 'overflow')}
                     </span>
                   </button>
                 )
@@ -4299,7 +4291,12 @@ function AccountMovementDialog({
 }
 
 const DEPOSIT_EDIT_GRID =
-  'grid grid-cols-[minmax(10rem,14rem)_5.5rem_7rem_28px] items-center gap-2'
+  'grid grid-cols-[minmax(10rem,14rem)_6.5rem_7rem_28px] items-center gap-2'
+
+function depositAmountLabel(monthlyNeed: number, leftover: boolean) {
+  const text = formatUsdWholeUp(depositCardBiweekly(monthlyNeed))
+  return leftover ? `${text}*` : text
+}
 
 type DepositDraft = {
   id: string
@@ -4331,15 +4328,10 @@ function DepositSettingsDialog({
   onOpenChange: (open: boolean) => void
 }) {
   const { accounts, expenses, debts, replaceAccounts } = useBudget()
-  const { paystubs } = usePaystubs()
   const [drafts, setDrafts] = useState<DepositDraft[]>([])
   const [baseline, setBaseline] = useState('')
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [focusId, setFocusId] = useState<string | null>(null)
-  const monthlyNet = useMemo(
-    () => averageMonthlyNet(paystubs, new Date().getFullYear()),
-    [paystubs],
-  )
 
   useLayoutEffect(() => {
     if (!open) return
@@ -4511,9 +4503,8 @@ function DepositSettingsDialog({
               const amount = accountDepositNeed(
                 expenses,
                 debts,
-                { id: draft.id, role: draft.leftover ? 'overflow' : 'other' },
+                { id: draft.id },
                 accounts,
-                monthlyNet,
               )
               return (
                 <div key={draft.id} className={DEPOSIT_EDIT_GRID}>
@@ -4573,8 +4564,8 @@ function DepositSettingsDialog({
                       ) : null}
                     </span>
                   )}
-                  <span className="text-muted-foreground text-right text-xs tabular-nums">
-                    {formatUsdWholeUp(depositCardBiweekly(amount))}
+                  <span className="text-muted-foreground text-right text-xs tabular-nums whitespace-nowrap">
+                    {depositAmountLabel(amount, draft.leftover)}
                   </span>
                   <button
                     type="button"
@@ -4672,13 +4663,8 @@ function AccountDrawer({
   onClose: () => void
 }) {
   const { accounts, expenses, debts, updateExpense } = useBudget()
-  const { paystubs } = usePaystubs()
   const account = accounts.find((item) => item.id === accountId)
   const billsId = billsAccount(accounts)?.id
-  const monthlyNet = useMemo(
-    () => averageMonthlyNet(paystubs, new Date().getFullYear()),
-    [paystubs],
-  )
   const isLeftover = account?.role === 'overflow'
   const lines = accountId
     ? depositLinesForAccount(expenses, debts, accountId, billsId)
@@ -4738,9 +4724,15 @@ function AccountDrawer({
   }
 
   const monthlyTotal = account
-    ? accountDepositNeed(expenses, debts, account, accounts, monthlyNet)
+    ? accountDepositNeed(expenses, debts, account, accounts)
     : 0
   const biweeklyTotal = monthlyTotal / 2
+  const biweeklyLabel = isLeftover
+    ? `${formatUsdWholeUp(biweeklyTotal)}*`
+    : formatUsdWholeUp(biweeklyTotal)
+  const monthlyLabel = isLeftover
+    ? `${formatUsdWholeUp(monthlyTotal)}*`
+    : formatUsdWholeUp(monthlyTotal)
 
   return (
     <Drawer
@@ -4995,8 +4987,8 @@ function AccountDrawer({
               <div className="flex items-baseline py-2 pr-1 pl-1">
                 <span className="min-w-0 flex-1">Total</span>
                 <AmountCols
-                  left={formatUsdWholeUp(biweeklyTotal)}
-                  right={formatUsdWholeUp(monthlyTotal)}
+                  left={biweeklyLabel}
+                  right={monthlyLabel}
                 />
               </div>
             </div>

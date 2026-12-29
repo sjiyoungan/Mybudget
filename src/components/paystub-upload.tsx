@@ -23,7 +23,6 @@ import {
 import { paycheckDeposits } from '@/lib/budget'
 import { useBudget } from '@/lib/budget-context'
 import { formatLongDate } from '@/lib/format'
-import { averageMonthlyNet } from '@/lib/income'
 import { parseAdpPaystub, type Paystub } from '@/lib/paystub'
 import { usePaystubs } from '@/lib/paystub-context'
 import { requestAddTransaction } from '@/lib/spending-context'
@@ -88,10 +87,6 @@ export function PaystubUploadButton({
 
   function saveNewPaystub(stub: Paystub) {
     upsertPaystub(stub)
-    const year = new Date().getFullYear()
-    const stubs = stub.payDate.startsWith(String(year))
-      ? [...paystubs.filter((item) => item.payDate !== stub.payDate), stub]
-      : paystubs
     addAccountActivity(
       paycheckDeposits({
         paystubId: stub.id,
@@ -99,7 +94,7 @@ export function PaystubUploadButton({
         accounts,
         expenses,
         debts,
-        monthlyNet: averageMonthlyNet(stubs, year),
+        netPay: stub.netPay,
       }),
     )
   }

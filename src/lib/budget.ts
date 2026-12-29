@@ -1260,44 +1260,56 @@ export function paycheckDeposits({
   accounts,
   expenses,
   debts,
-  monthlyNet,
+  netPay,
 }: {
   paystubId: string
   payDate: string
   accounts: BankAccount[]
   expenses: RecurringExpense[]
   debts: Debt[]
-  monthlyNet: number
+  netPay: number
 }): Omit<AccountActivity, 'id'>[] {
-  return accounts.filter((account) => accountInDeposits(account) && account.trackBalance).flatMap((account) => {
-    const amount = depositCardBiweekly(
-      accountDepositNeed(expenses, debts, account, accounts, monthlyNet),
-    )
-    if (amount === 0) return []
-    return [
-      {
-        accountId: account.id,
-        kind: 'deposit' as const,
-        amount,
-        date: payDate,
-        note: 'Paycheck',
-        paystubId,
-        payDate,
-      },
-    ]
-  })
+  const billsId = billsAccount(accounts)?.id
+  const listed = accounts.filter((account) => accountInDeposits(account))
+  const charges = new Map(
+    listed.map((account) => [
+      account.id,
+      depositCardBiweekly(
+        monthlyDepositNeed(expenses, debts, account.id, billsId),
+      ),
+    ]),
+  )
+  const allocated = [...charges.values()].reduce((sum, amount) => sum + amount, 0)
+
+  return listed
+    .filter((account) => account.trackBalance)
+    .flatMap((account) => {
+      const chargeAmount = charges.get(account.id) ?? 0
+      const amount =
+        account.role === 'overflow'
+          ? roundCents(chargeAmount + Math.max(0, netPay - allocated))
+          : chargeAmount
+      if (amount === 0) return []
+      return [
+        {
+          accountId: account.id,
+          kind: 'deposit' as const,
+          amount,
+          date: payDate,
+          note: 'Paycheck',
+          paystubId,
+          payDate,
+        },
+      ]
+    })
 }
 
 export function accountDepositNeed(
   expenses: RecurringExpense[],
   debts: Debt[],
-  account: Pick<BankAccount, 'id' | 'role'>,
+  account: Pick<BankAccount, 'id'>,
   accounts: BankAccount[],
-  monthlyNet: number,
 ) {
-  if (account.role === 'overflow') {
-    return leftoverPaycheckDeposit(expenses, monthlyNet)
-  }
   return monthlyDepositNeed(
     expenses,
     debts,
@@ -1393,27 +1405,13 @@ export function overflowAccount(accounts: BankAccount[]) {
   return fallback
 }
 
-/** Keep the calculator sides attached to BoA Debit and Disc Debit if a role was dropped. */
+/** Keep the calculator bills side attached to BoA Debit if that role was dropped. */
 export function restoreCalculatorRoles(accounts: BankAccount[]): BankAccount[] {
   const bills = billsAccount(accounts)
-  const overflow = overflowAccount(accounts)
-  if (
-    (!bills || bills.role === 'bills') &&
-    (!overflow || overflow.role === 'overflow')
-  ) {
-    return accounts
-  }
+  if (!bills || bills.role === 'bills' || bills.role === 'overflow') return accounts
   return accounts.map((account) => {
-    if (bills && account.id === bills.id && account.role !== 'bills') {
+    if (account.id === bills.id && account.role !== 'bills' && account.role !== 'overflow') {
       return { ...account, role: 'bills' as const }
-    }
-    if (
-      overflow &&
-      account.id === overflow.id &&
-      account.role !== 'overflow' &&
-      account.role !== 'bills'
-    ) {
-      return { ...account, role: 'overflow' as const }
     }
     return account
   })
