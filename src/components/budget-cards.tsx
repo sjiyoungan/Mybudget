@@ -2463,29 +2463,23 @@ function ExpenseMetric({
 
 const EXPENSE_MIX_COLUMNS: {
   key: keyof ExpenseMixTotals
-  label: string
   name: string
 }[] = [
-  { key: 'recurring', label: 'R', name: 'Recurring' },
-  { key: 'mortgage', label: 'M', name: 'Mortgage' },
-  { key: 'variable', label: 'V', name: 'Variables' },
-  { key: 'debt', label: 'D', name: 'Debt' },
+  { key: 'recurring', name: 'Recurring' },
+  { key: 'mortgage', name: 'Mortgage' },
+  { key: 'variable', name: 'Variables' },
+  { key: 'debt', name: 'Debt' },
+]
+
+const EXPENSE_MIX_ROWS: Record<keyof ExpenseMixTotals, boolean>[] = [
+  { recurring: true, mortgage: true, variable: true, debt: true },
+  { recurring: true, mortgage: true, variable: true, debt: false },
+  { recurring: true, mortgage: false, variable: false, debt: false },
+  { recurring: true, mortgage: false, variable: true, debt: false },
 ]
 
 function expenseMixRows(totals: ExpenseMixTotals) {
-  const rows: {
-    include: Record<keyof ExpenseMixTotals, boolean>
-    amount: number
-    names: string[]
-    mask: number
-  }[] = []
-  for (let mask = 1; mask < 16; mask++) {
-    const include = {
-      recurring: (mask & 8) !== 0,
-      mortgage: (mask & 4) !== 0,
-      variable: (mask & 2) !== 0,
-      debt: (mask & 1) !== 0,
-    }
+  return EXPENSE_MIX_ROWS.map((include) => {
     const names = EXPENSE_MIX_COLUMNS.filter((column) => include[column.key]).map(
       (column) => column.name,
     )
@@ -2493,12 +2487,7 @@ function expenseMixRows(totals: ExpenseMixTotals) {
       (sum, column) => sum + (include[column.key] ? totals[column.key] : 0),
       0,
     )
-    rows.push({ include, amount, names, mask })
-  }
-  return rows.sort((left, right) => {
-    const count = right.names.length - left.names.length
-    if (count !== 0) return count
-    return right.mask - left.mask
+    return { include, amount, names }
   })
 }
 
@@ -2506,16 +2495,15 @@ function ExpenseMixGrid({ expenses }: { expenses: RecurringExpense[] }) {
   const rows = expenseMixRows(expenseMixTotals(expenses))
   return (
     <div
-      className="grid w-max grid-cols-[1.25rem_1.25rem_1.25rem_1.25rem_auto] items-center gap-x-3 gap-y-1.5"
+      className="grid w-max max-w-full grid-cols-[5.5rem_5.5rem_5.5rem_5.5rem_auto] items-center gap-x-3 gap-y-2"
       aria-label="Expense combinations"
     >
       {EXPENSE_MIX_COLUMNS.map((column) => (
         <span
           key={column.key}
-          title={column.name}
           className="text-muted-foreground text-center text-xs font-medium"
         >
-          {column.label}
+          {column.name}
         </span>
       ))}
       <span />
@@ -2532,7 +2520,7 @@ function ExpenseMixGrid({ expenses }: { expenses: RecurringExpense[] }) {
               aria-hidden
             >
               {row.include[column.key] ? (
-                <span className="bg-foreground size-1.5 rounded-full" />
+                <span className="bg-foreground h-1.5 w-12 rounded-full" />
               ) : null}
             </span>
           ))}
