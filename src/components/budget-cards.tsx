@@ -68,7 +68,6 @@ import {
   accountCashBalance,
   accountDepositNeed,
   depositCardBiweekly,
-  shownDepositBiweekly,
   accountKindLabel,
   DEFAULT_ACCOUNT_TYPES,
   billsAccount,
@@ -2814,12 +2813,14 @@ function AccountsCard() {
               </div>
               {listed.map((account) => {
                 const selected = drawerAccount === account.id
-                const need = shownDepositBiweekly(
-                  expenses,
-                  debts,
-                  account,
-                  accounts,
-                  monthlyNet,
+                const need = depositCardBiweekly(
+                  accountDepositNeed(
+                    expenses,
+                    debts,
+                    account,
+                    accounts,
+                    monthlyNet,
+                  ),
                 )
                 return (
                   <button
@@ -4298,15 +4299,13 @@ function AccountMovementDialog({
 }
 
 const DEPOSIT_EDIT_GRID =
-  'grid grid-cols-[minmax(10rem,14rem)_7rem_7rem_28px] items-center gap-2'
+  'grid grid-cols-[minmax(10rem,14rem)_5.5rem_7rem_28px] items-center gap-2'
 
 type DepositDraft = {
   id: string
   name: string
   kind: 'checking' | 'debit'
   lastFour: string
-  /** Whole-dollar bi-weekly amount, without a dollar sign. */
-  amount: string
   leftover: boolean
   isNew: boolean
 }
@@ -4318,24 +4317,10 @@ function depositSnapshot(drafts: DepositDraft[]) {
       name: draft.name.trim(),
       kind: draft.kind,
       lastFour: draft.lastFour,
-      amount: draft.amount,
       leftover: draft.leftover,
       isNew: draft.isNew,
     })),
   )
-}
-
-function withDepositBiweekly<T extends { depositBiweekly?: number }>(
-  account: T,
-  amount: number | undefined,
-): T {
-  if (amount == null) {
-    if (account.depositBiweekly == null) return account
-    const next = { ...account }
-    delete next.depositBiweekly
-    return next
-  }
-  return { ...account, depositBiweekly: amount }
 }
 
 function DepositSettingsDialog({
@@ -4356,34 +4341,6 @@ function DepositSettingsDialog({
     [paystubs],
   )
 
-  function calculatedBiweekly(draft: { id: string; leftover: boolean }) {
-    return depositCardBiweekly(
-      accountDepositNeed(
-        expenses,
-        debts,
-        { id: draft.id, role: draft.leftover ? 'overflow' : 'other' },
-        accounts,
-        monthlyNet,
-      ),
-    )
-  }
-
-  function amountTextFor(account: (typeof accounts)[number]) {
-    return formatUsdWholeNumberUp(
-      typeof account.depositBiweekly === 'number'
-        ? account.depositBiweekly
-        : depositCardBiweekly(
-            accountDepositNeed(expenses, debts, account, accounts, monthlyNet),
-          ),
-    )
-  }
-
-  function savedDepositBiweekly(draft: DepositDraft) {
-    const typed = parseAmount(draft.amount)
-    const whole = typed == null ? 0 : Math.max(0, ceilDollars(typed))
-    return whole === calculatedBiweekly(draft) ? undefined : whole
-  }
-
   useLayoutEffect(() => {
     if (!open) return
     const next = accounts
@@ -4393,13 +4350,6 @@ function DepositSettingsDialog({
         name: account.name,
         kind: account.kind === 'debit' ? ('debit' as const) : ('checking' as const),
         lastFour: account.lastFour,
-        amount: formatUsdWholeNumberUp(
-          typeof account.depositBiweekly === 'number'
-            ? account.depositBiweekly
-            : depositCardBiweekly(
-                accountDepositNeed(expenses, debts, account, accounts, monthlyNet),
-              ),
-        ),
         leftover: account.role === 'overflow',
         isNew: false,
       }))
@@ -4425,23 +4375,10 @@ function DepositSettingsDialog({
 
   function setLeftover(id: string, leftover: boolean) {
     setDrafts((current) =>
-      current.map((draft) => {
-        const nextLeftover = leftover
-          ? draft.id === id
-          : draft.id === id
-            ? false
-            : draft.leftover
-        if (nextLeftover === draft.leftover) return draft
-        const before = calculatedBiweekly(draft)
-        const after = calculatedBiweekly({ ...draft, leftover: nextLeftover })
-        const typed = parseAmount(draft.amount)
-        const stillCalculated = typed != null && ceilDollars(typed) === before
-        return {
-          ...draft,
-          leftover: nextLeftover,
-          amount: stillCalculated ? formatUsdWholeNumberUp(after) : draft.amount,
-        }
-      }),
+      current.map((draft) => ({
+        ...draft,
+        leftover: leftover ? draft.id === id : draft.id === id ? false : draft.leftover,
+      })),
     )
   }
 
@@ -4455,7 +4392,6 @@ function DepositSettingsDialog({
         name: account.name,
         kind: account.kind === 'debit' ? 'debit' : 'checking',
         lastFour: account.lastFour,
-        amount: amountTextFor(account),
         leftover: false,
         isNew: false,
       },
@@ -4472,7 +4408,6 @@ function DepositSettingsDialog({
         name: '',
         kind: 'checking',
         lastFour: '',
-        amount: formatUsdWholeNumberUp(0),
         leftover: false,
         isNew: true,
       },
@@ -4504,14 +4439,11 @@ function DepositSettingsDialog({
         let role = account.role
         if (draft.id === leftoverId) role = 'overflow'
         else if (role === 'overflow') role = 'other'
-        return withDepositBiweekly(
-          {
-            ...account,
-            role,
-            inDeposits: true,
-          },
-          savedDepositBiweekly(draft),
-        )
+        return {
+          ...account,
+          role,
+          inDeposits: true,
+        }
       }
       if (!accountInDeposits(account) && account.inDeposits !== false) return account
       if (!isDepositAccount(account.kind)) return account
@@ -4526,20 +4458,16 @@ function DepositSettingsDialog({
     })
     const created = kept
       .filter((draft) => draft.isNew)
-      .map((draft) => {
-        const amount = savedDepositBiweekly(draft)
-        return {
-          id: draft.id,
-          name: draft.name.trim(),
-          kind: draft.kind,
-          lastFour: draft.lastFour,
-          role: draft.id === leftoverId ? ('overflow' as const) : ('other' as const),
-          purpose: '',
-          balance: 0,
-          inDeposits: true,
-          ...(amount != null ? { depositBiweekly: amount } : {}),
-        }
-      })
+      .map((draft) => ({
+        id: draft.id,
+        name: draft.name.trim(),
+        kind: draft.kind,
+        lastFour: draft.lastFour,
+        role: draft.id === leftoverId ? ('overflow' as const) : ('other' as const),
+        purpose: '',
+        balance: 0,
+        inDeposits: true,
+      }))
     replaceAccounts([...next, ...created])
     closeClean()
   }
@@ -4580,6 +4508,13 @@ function DepositSettingsDialog({
               <span />
             </div>
             {drafts.map((draft) => {
+              const amount = accountDepositNeed(
+                expenses,
+                debts,
+                { id: draft.id, role: draft.leftover ? 'overflow' : 'other' },
+                accounts,
+                monthlyNet,
+              )
               return (
                 <div key={draft.id} className={DEPOSIT_EDIT_GRID}>
                   {draft.isNew ? (
@@ -4638,12 +4573,9 @@ function DepositSettingsDialog({
                       ) : null}
                     </span>
                   )}
-                  <DebtMoneyInput
-                    value={draft.amount}
-                    onChange={(amount) => updateDraft(draft.id, { amount })}
-                    ariaLabel={`Bi-weekly deposit for ${draft.name || 'account'}`}
-                    whole
-                  />
+                  <span className="text-muted-foreground text-right text-xs tabular-nums">
+                    {formatUsdWholeUp(depositCardBiweekly(amount))}
+                  </span>
                   <button
                     type="button"
                     role="checkbox"
