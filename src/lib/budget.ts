@@ -1450,6 +1450,32 @@ export function totalMonthlyExpensesExcluding(
     .reduce((sum, item) => sum + ceiledMonthlyAmount(item), 0)
 }
 
+export type ExpenseMixTotals = {
+  recurring: number
+  mortgage: number
+  variable: number
+  debt: number
+}
+
+/** Recurring includes pets and any other category that is not mortgage, variable, or debt. */
+export function expenseMixTotals(expenses: RecurringExpense[]): ExpenseMixTotals {
+  const totals: ExpenseMixTotals = {
+    recurring: 0,
+    mortgage: 0,
+    variable: 0,
+    debt: 0,
+  }
+  for (const item of expenses) {
+    if (!countsThisMonth(item)) continue
+    const amount = ceiledMonthlyAmount(item)
+    if (item.category === MORTGAGE_CATEGORY_ID) totals.mortgage += amount
+    else if (item.category === VARIABLE_CATEGORY_ID) totals.variable += amount
+    else if (item.category === DEBT_CATEGORY_ID) totals.debt += amount
+    else totals.recurring += amount
+  }
+  return totals
+}
+
 export function isDebtExpense(expense: Pick<RecurringExpense, 'category'>) {
   return expense.category === DEBT_CATEGORY_ID
 }

@@ -100,6 +100,8 @@ import {
   totalForCategory,
   totalMonthlyExpenses,
   totalMonthlyExpensesExcluding,
+  expenseMixTotals,
+  type ExpenseMixTotals,
   shownMonthlyPayment,
   storedAmountFromShownPayment,
   isDebtExpense,
@@ -2418,6 +2420,7 @@ export function ExpenseDetailCards() {
 
   return (
     <div className="grid gap-6">
+      <ExpenseMixGrid expenses={expenses} />
       <MetricStrip>
         <ExpenseMetric label="Total expenses" amount={total} />
         <ExpenseMetric label="w/o mortgage" amount={withoutMortgage} />
@@ -2454,6 +2457,90 @@ function ExpenseMetric({
       <p className="mt-4 text-2xl font-normal tabular-nums">
         {formatUsdWholeUp(amount)}
       </p>
+    </div>
+  )
+}
+
+const EXPENSE_MIX_COLUMNS: {
+  key: keyof ExpenseMixTotals
+  label: string
+  name: string
+}[] = [
+  { key: 'recurring', label: 'R', name: 'Recurring' },
+  { key: 'mortgage', label: 'M', name: 'Mortgage' },
+  { key: 'variable', label: 'V', name: 'Variables' },
+  { key: 'debt', label: 'D', name: 'Debt' },
+]
+
+function expenseMixRows(totals: ExpenseMixTotals) {
+  const rows: {
+    include: Record<keyof ExpenseMixTotals, boolean>
+    amount: number
+    names: string[]
+    mask: number
+  }[] = []
+  for (let mask = 1; mask < 16; mask++) {
+    const include = {
+      recurring: (mask & 8) !== 0,
+      mortgage: (mask & 4) !== 0,
+      variable: (mask & 2) !== 0,
+      debt: (mask & 1) !== 0,
+    }
+    const names = EXPENSE_MIX_COLUMNS.filter((column) => include[column.key]).map(
+      (column) => column.name,
+    )
+    const amount = EXPENSE_MIX_COLUMNS.reduce(
+      (sum, column) => sum + (include[column.key] ? totals[column.key] : 0),
+      0,
+    )
+    rows.push({ include, amount, names, mask })
+  }
+  return rows.sort((left, right) => {
+    const count = right.names.length - left.names.length
+    if (count !== 0) return count
+    return right.mask - left.mask
+  })
+}
+
+function ExpenseMixGrid({ expenses }: { expenses: RecurringExpense[] }) {
+  const rows = expenseMixRows(expenseMixTotals(expenses))
+  return (
+    <div
+      className="grid w-max grid-cols-[1.25rem_1.25rem_1.25rem_1.25rem_auto] items-center gap-x-3 gap-y-1.5"
+      aria-label="Expense combinations"
+    >
+      {EXPENSE_MIX_COLUMNS.map((column) => (
+        <span
+          key={column.key}
+          title={column.name}
+          className="text-muted-foreground text-center text-xs font-medium"
+        >
+          {column.label}
+        </span>
+      ))}
+      <span />
+      {rows.map((row) => (
+        <div
+          key={row.names.join('-')}
+          className="col-span-5 grid grid-cols-subgrid items-center"
+          aria-label={`${row.names.join(', ')} ${formatUsdWholeUp(row.amount)}`}
+        >
+          {EXPENSE_MIX_COLUMNS.map((column) => (
+            <span
+              key={column.key}
+              className="flex h-4 items-center justify-center"
+              aria-hidden
+            >
+              {row.include[column.key] ? (
+                <span className="bg-foreground size-1.5 rounded-full" />
+              ) : null}
+            </span>
+          ))}
+          <span className="text-right text-sm tabular-nums">
+            {formatUsdWholeUp(row.amount)}
+          </span>
+        </div>
+      ))}
     </div>
   )
 }
