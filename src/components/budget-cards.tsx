@@ -2472,20 +2472,15 @@ const EXPENSE_MIX_COLUMNS: {
   { key: 'debt', label: 'D', name: 'Debt' },
 ]
 
+const EXPENSE_MIX_ROWS: Record<keyof ExpenseMixTotals, boolean>[] = [
+  { recurring: true, mortgage: true, variable: true, debt: true },
+  { recurring: true, mortgage: true, variable: true, debt: false },
+  { recurring: true, mortgage: false, variable: false, debt: false },
+  { recurring: true, mortgage: false, variable: true, debt: false },
+]
+
 function expenseMixRows(totals: ExpenseMixTotals) {
-  const rows: {
-    include: Record<keyof ExpenseMixTotals, boolean>
-    amount: number
-    names: string[]
-    mask: number
-  }[] = []
-  for (let mask = 1; mask < 16; mask++) {
-    const include = {
-      recurring: (mask & 8) !== 0,
-      mortgage: (mask & 4) !== 0,
-      variable: (mask & 2) !== 0,
-      debt: (mask & 1) !== 0,
-    }
+  return EXPENSE_MIX_ROWS.map((include) => {
     const names = EXPENSE_MIX_COLUMNS.filter((column) => include[column.key]).map(
       (column) => column.name,
     )
@@ -2493,12 +2488,7 @@ function expenseMixRows(totals: ExpenseMixTotals) {
       (sum, column) => sum + (include[column.key] ? totals[column.key] : 0),
       0,
     )
-    rows.push({ include, amount, names, mask })
-  }
-  return rows.sort((left, right) => {
-    const count = right.names.length - left.names.length
-    if (count !== 0) return count
-    return right.mask - left.mask
+    return { include, amount, names }
   })
 }
 
